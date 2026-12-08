@@ -15,12 +15,16 @@ import {
 } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { CEDEARCombobox } from '@/components/cedear-combobox'
-import { Purchase } from '@/lib/types'
-import { CEDEARS, type CEDEAR } from '@/lib/cedears'
+import { Purchase, type CalculatedPosition } from '@/lib/types'
+import { hasUsdReturn } from '@/lib/strategy'
+import { type CEDEAR } from '@/lib/cedears'
+import { stockUrl } from '@/lib/stock-url'
 import { cn } from '@/lib/utils'
+import { useHistoricalCCL } from '@/hooks/use-historical-ccl'
 
 interface PositionDialogProps {
   open: boolean
+  positions: CalculatedPosition[]
   onOpenChange: (open: boolean) => void
   onSave: (data: {
     ticker: string
@@ -28,6 +32,7 @@ interface PositionDialogProps {
     ratio: number
     ratioOverridden: boolean
     market: string
+    yahooSymbol?: string
     purchase: Omit<Purchase, 'id'>
     targetGainUSD: number | null
     stopLossUSD: number | null
@@ -36,11 +41,12 @@ interface PositionDialogProps {
 
 type FetchStatus = 'idle' | 'loading' | 'success' | 'error'
 
-export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogProps) {
+export function PositionDialog({ open, positions, onOpenChange, onSave }: PositionDialogProps) {
   const [selectedCedear, setSelectedCedear] = useState<CEDEAR | null>(null)
   const [purchaseDate, setPurchaseDate] = useState<Date | undefined>(undefined)
   const [priceARS, setPriceARS] = useState('')
   const [cclAtPurchase, setCclAtPurchase] = useState('')
+  const historicalCCL = useHistoricalCCL(setCclAtPurchase)
   const [quantity, setQuantity] = useState('')
   const [stockPriceUSD, setStockPriceUSD] = useState('')
   const [customRatio, setCustomRatio] = useState('')
@@ -48,11 +54,14 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
   const [priceFetchStatus, setPriceFetchStatus] = useState<FetchStatus>('idle')
   const [targetGainUSD, setTargetGainUSD] = useState('')
   const [stopLossUSD, setStopLossUSD] = useState('')
+  const [thesisConfirmed, setThesisConfirmed] = useState(false)
+  const existingPosition = positions.find(position => position.ticker === selectedCedear?.ticker)
+  const requiresThesis = !!existingPosition && hasUsdReturn(existingPosition) && existingPosition.returnUSD < 0
 
-  const fetchStockPrice = useCallback(async (ticker: string) => {
+  const fetchStockPrice = useCallback(async (asset: CEDEAR) => {
     setPriceFetchStatus('loading')
     try {
-      const response = await fetch(`/api/stock/${encodeURIComponent(ticker)}`)
+      const response = await fetch(stockUrl(asset.ticker, asset.market, asset.yahooSymbol))
       const data = await response.json()
       if (data.success && data.price) {
         setStockPriceUSD(data.price.toFixed(2))
@@ -62,7 +71,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
         throw new Error(data.error || 'Failed to fetch price')
       }
     } catch (error) {
-      console.error(`Error fetching price for ${ticker}:`, error)
+      console.error(`Error fetching price for ${asset.ticker}:`, error)
       setPriceFetchStatus('error')
     }
   }, [])
@@ -80,18 +89,21 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
       setPriceFetchStatus('idle')
       setTargetGainUSD('')
       setStopLossUSD('')
+      setThesisConfirmed(false)
     }
   }, [open])
 
   const isMerval = selectedCedear?.market === 'MERVAL'
+  const isBond = selectedCedear?.market === 'BOND'
 
   const handleCedearSelect = (cedear: CEDEAR | null) => {
     setSelectedCedear(cedear)
+    setThesisConfirmed(false)
     if (cedear) {
       if (!useCustomRatio) setCustomRatio(cedear.ratio.toString())
       // Only auto-fetch price for non-Merval tickers
-      if (cedear.market !== 'MERVAL') {
-        fetchStockPrice(cedear.ticker)
+      if (cedear.market !== 'MERVAL' && cedear.market !== 'BOND') {
+        fetchStockPrice(cedear)
       } else {
         setStockPriceUSD('')
         setPriceFetchStatus('idle')
@@ -103,14 +115,22 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
   }
 
   const handleSave = () => {
+    if (requiresThesis && !thesisConfirmed) return
+    if (isBond) {
+      if (!selectedCedear || !purchaseDate || !(Number(priceARS) > 0) || !(Number(cclAtPurchase) > 0) || !(Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0)) return
+      onSave({ ticker: selectedCedear.ticker, name: selectedCedear.name, ratio: 1, ratioOverridden: false, market: 'BOND', purchase: { date: purchaseDate.toISOString(), quantity: Number(quantity), priceARS: Number(priceARS) / 100, cclAtPurchase: Number(cclAtPurchase), stockPriceUSD: Number(priceARS) }, targetGainUSD: null, stopLossUSD: null })
+      onOpenChange(false)
+      return
+    }
     if (isMerval) {
       if (!selectedCedear || !purchaseDate || !priceARS || !quantity) return
       onSave({
         ticker: selectedCedear.ticker,
         name: selectedCedear.name,
-        ratio: 1,
+        ratio: selectedCedear.ratio,
         ratioOverridden: false,
         market: selectedCedear.market,
+        yahooSymbol: selectedCedear.yahooSymbol,
         purchase: {
           date: purchaseDate.toISOString(),
           quantity: parseFloat(quantity),
@@ -147,6 +167,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
       ratio: effectiveRatio,
       ratioOverridden: useCustomRatio,
       market: selectedCedear.market,
+      yahooSymbol: selectedCedear.yahooSymbol,
       purchase: {
         date: purchaseDate.toISOString(),
         quantity: parseFloat(quantity),
@@ -160,7 +181,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
     onOpenChange(false)
   }
 
-  const isValid = isMerval
+  const isValid = isBond ? !!(selectedCedear && purchaseDate && Number(priceARS) > 0 && Number(cclAtPurchase) > 0 && Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0) : isMerval
     ? !!(selectedCedear && purchaseDate && priceARS && quantity)
     : !!(selectedCedear && purchaseDate && priceARS && cclAtPurchase && quantity && stockPriceUSD)
 
@@ -215,6 +236,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
             <Label className="text-sm">Activo</Label>
             <CEDEARCombobox
               value={selectedCedear?.ticker || ''}
+              selected={selectedCedear}
               onSelect={handleCedearSelect}
             />
           </div>
@@ -245,7 +267,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
                 <Calendar
                   mode="single"
                   selected={purchaseDate}
-                  onSelect={setPurchaseDate}
+                  onSelect={date => { setPurchaseDate(date); void historicalCCL.lookup(date, !isMerval) }}
                   disabled={(date) => date > new Date()}
                   locale={es}
                   initialFocus
@@ -287,7 +309,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
             /* Non-Merval: price + CCL grid */
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="priceARS">Precio por Unidad (ARS)</Label>
+                <Label htmlFor="priceARS">{isBond ? 'Precio de compra (ARS por 100 VN)' : 'Precio por Unidad (ARS)'}</Label>
                 <Input
                   id="priceARS"
                   type="number"
@@ -308,21 +330,22 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
                   min="0"
                   placeholder="ej: 1150"
                   value={cclAtPurchase}
-                  onChange={(e) => setCclAtPurchase(e.target.value)}
+                  onChange={(e) => historicalCCL.manualChange(e.target.value)}
                   className="bg-card"
                 />
               </div>
             </div>
           )}
 
-          {!isMerval && (
+          {historicalCCL.message && !isMerval && <p role="status" className="text-sm text-muted-foreground">{historicalCCL.message}</p>}
+          {!isMerval && !isBond && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="stockPriceUSD">Precio del Activo (USD)</Label>
               {selectedCedear && (
                 <button
                   type="button"
-                  onClick={() => fetchStockPrice(selectedCedear.ticker)}
+                  onClick={() => fetchStockPrice(selectedCedear)}
                   disabled={priceFetchStatus === 'loading'}
                   className="flex items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50"
                 >
@@ -365,7 +388,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
           )}
 
           {/* Ratio section — hidden for Merval */}
-          {!isMerval && (
+          {!isMerval && !isBond && (
           <div className="border border-border rounded-lg p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
@@ -400,7 +423,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
             </p>
           </div>
           )}
-          <div className="border border-border rounded-lg p-4 space-y-3">
+          {!isBond && <div className="border border-border rounded-lg p-4 space-y-3">
             <div>
               <p className="text-sm font-medium text-foreground">Mi objetivo</p>
               <p className="text-xs text-muted-foreground mt-0.5">Opcional — podes completar esto despues</p>
@@ -436,8 +459,9 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
             <p className="text-xs text-muted-foreground">
               Se comparará con el retorno en USD de la posicion.
             </p>
-          </div>
+          </div>}
 
+          {requiresThesis && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={thesisConfirmed} onChange={event => setThesisConfirmed(event.target.checked)} /> <span>Estás promediando a la baja. ¿Tenés una tesis nueva escrita?</span></label>}
           {/* Bottom spacer so last field clears the fixed footer */}
           <div className="h-2" />
         </div>
@@ -451,7 +475,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
           <button
             type="button"
             onClick={handleSave}
-            disabled={!isValid}
+            disabled={!isValid || (requiresThesis && !thesisConfirmed)}
             style={{
               backgroundColor: isValid ? '#059669' : '#d1d5db',
               color: '#ffffff',

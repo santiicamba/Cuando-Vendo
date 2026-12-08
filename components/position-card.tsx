@@ -44,14 +44,28 @@ import {
 } from '@/components/ui/collapsible'
 import { RatioCorrectionModal } from '@/components/ratio-correction-modal'
 import { PurchaseDialog } from '@/components/purchase-dialog'
+import { PositionStrategy } from '@/components/position-strategy'
+import { PositionThesis } from '@/components/position-thesis'
+import { SaleDialog } from '@/components/sale-dialog'
+import { excessUnits } from '@/lib/pending-actions'
+import { hasUsdReturn } from '@/lib/strategy'
+import type { StrategyConfig } from '@/lib/strategy-config'
+import type { Position } from '@/lib/types'
 import { CalculatedPosition, Purchase, formatARS, formatUSD, formatPercent } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { CEDEARS } from '@/lib/cedears'
 
 interface PositionCardProps {
   position: CalculatedPosition
   cclRate: number
+  config: StrategyConfig
+  portfolioValue: number
+  onUpdateStrategy: (id: string, updates: Pick<Position, 'role' | 'theme' | 'unitsSold' | 'stepsDone'>) => void
+  onUpdateThesis: (id: string, thesis: NonNullable<Position['thesis']>) => void
   onDelete: (id: string) => void
   onRatioUpdate: (positionId: string, newRatio: number) => void
+  onConfirmRatio: (positionId: string, ratio: number, overridden: boolean) => void
+  onManualPrice: (positionId: string, price: number) => void
   onAddPurchase: (positionId: string, purchase: Omit<Purchase, 'id'>) => void
   onEditPurchase: (positionId: string, purchaseId: string, purchase: Omit<Purchase, 'id'>) => void
   onDeletePurchase: (positionId: string, purchaseId: string) => void
@@ -61,8 +75,14 @@ interface PositionCardProps {
 export function PositionCard({
   position,
   cclRate,
+  config,
+  portfolioValue,
+  onUpdateStrategy,
+  onUpdateThesis,
   onDelete,
   onRatioUpdate,
+  onConfirmRatio,
+  onManualPrice,
   onAddPurchase,
   onEditPurchase,
   onDeletePurchase,
@@ -71,28 +91,35 @@ export function PositionCard({
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [showRatioModal, setShowRatioModal] = useState(false)
   const [showPurchaseDialog, setShowPurchaseDialog] = useState(false)
+  const [showSaleDialog, setShowSaleDialog] = useState(false)
   const [showTargetDialog, setShowTargetDialog] = useState(false)
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null)
   const [deletingPurchaseId, setDeletingPurchaseId] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [targetGainInput, setTargetGainInput] = useState('')
   const [stopLossInput, setStopLossInput] = useState('')
+  const [manualPrice, setManualPrice] = useState('')
 
   const isPositiveARS = position.returnARS >= 0
   const isMerval = position.market === 'MERVAL'
+  const isBond = position.market === 'BOND'
+  const missingBondPrice = isBond && !(position.currentPrice?.value && position.currentPrice.value > 0)
+  const missingPurchaseCCL = !isMerval && position.purchases.some(purchase => !(purchase.cclAtPurchase > 0))
+  const catalogRatio = CEDEARS.find(asset => asset.ticker.toUpperCase() === position.ticker.toUpperCase())?.ratio
+  const showRatioWarning = !isMerval && !isBond && !position.ratioOverridden && catalogRatio !== undefined && catalogRatio !== position.ratio
   const priceTime = position.priceUpdatedAt ? Date.parse(position.priceUpdatedAt) : NaN
   const isPriceStale = position.priceFetchError || !Number.isFinite(priceTime) || Date.now() - priceTime > 24 * 60 * 60 * 1000
 
   // --- Target system ---
-  const hasTarget = position.targetGainUSD !== null || position.stopLossUSD !== null
+  const hasTarget = position.role === 'satelite' && (position.targetGainUSD !== null || position.stopLossUSD !== null)
 
   // For Merval: compare against returnARS. For CEDEARs: compare against returnUSD.
   const returnForTarget = isMerval ? position.returnARS : position.returnUSD
   const targetGain = position.targetGainUSD   // e.g. 20 = +20%
   const stopLoss = position.stopLossUSD       // e.g. 10 = -10% threshold (stored as positive)
 
-  const goalReached = targetGain !== null && returnForTarget >= targetGain
-  const lossReached = stopLoss !== null && returnForTarget <= -Math.abs(stopLoss)
+  const goalReached = hasTarget && !missingPurchaseCCL && targetGain !== null && returnForTarget >= targetGain
+  const lossReached = hasTarget && !missingPurchaseCCL && stopLoss !== null && returnForTarget <= -Math.abs(stopLoss)
 
   // Progress toward target (0–100 clamped)
   let progressPct = 0
@@ -102,6 +129,7 @@ export function PositionCard({
 
   const targetStateLabel = (() => {
     if (!hasTarget) return null
+    if (missingPurchaseCCL) return 'Falta el CCL de compra para evaluar el objetivo.'
     if (goalReached) return 'Alcanzaste el objetivo que definiste.'
     if (lossReached) return 'Tu posicion esta por debajo del limite que definiste.'
     if (targetGain !== null) {
@@ -245,10 +273,36 @@ export function PositionCard({
         </CardHeader>
 
         <CardContent className="space-y-4 pt-4">
+          <PositionThesis position={position} config={config} onSave={thesis => onUpdateThesis(position.id, thesis)} />
+          <PositionStrategy position={position} config={config} cclRate={cclRate} portfolioValue={portfolioValue} onUpdate={updates => onUpdateStrategy(position.id, updates)} />
+          {excessUnits(position, portfolioValue, config.positionLimit) > 0 && <p className="text-sm font-medium text-loss" role="status">Sobre el tope: vender {excessUnits(position, portfolioValue, config.positionLimit)} unidades para volver a {config.positionLimit}%</p>}
+          <Button variant="outline" className="w-full" disabled={position.totalQuantity <= 0} onClick={() => setShowSaleDialog(true)}>Registrar venta</Button>
+          {showSaleDialog && <SaleDialog position={position} cclRate={cclRate} open onOpenChange={setShowSaleDialog} />}
+          {showRatioWarning && (
+            <div role="status" className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p>Tu posición usa ratio {position.ratio}, la lista indica {catalogRatio}. Verificalo en tu broker.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => onConfirmRatio(position.id, catalogRatio, false)}>Usar {catalogRatio}</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => onConfirmRatio(position.id, position.ratio, true)}>Mantener {position.ratio}</Button>
+              </div>
+            </div>
+          )}
+          {(isBond || position.priceFetchError && !isMerval) && (
+            <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+              <Label htmlFor={`manual-price-${position.id}`}>{isBond ? 'Precio manual del bono (ARS por 100 VN)' : 'Precio manual de la acción (USD)'}</Label>
+              {isBond && <p className="text-sm text-muted-foreground">Última actualización: {position.priceUpdatedAt ? new Date(position.priceUpdatedAt).toLocaleString('es-AR') : 'sin confirmar'}</p>}
+              <div className="flex gap-2">
+                <Input id={`manual-price-${position.id}`} type="number" min="0.01" step="any" value={manualPrice} onChange={e => setManualPrice(e.target.value)} />
+                <Button type="button" size="sm" disabled={!Number.isFinite(Number(manualPrice)) || Number(manualPrice) <= 0} onClick={() => { onManualPrice(position.id, Number(manualPrice)); setManualPrice('') }}>Guardar</Button>
+              </div>
+            </div>
+          )}
           {/* Return Metrics */}
-          <div className="space-y-2">
+          {missingBondPrice ? <p role="status" className="text-sm text-muted-foreground">Cargá el precio actual del bono para calcular su valor y rendimiento. No está incluido en el valor actual de la cartera.</p> : <div className="space-y-2">
             {/* Return in USD — hidden for Merval */}
-            {!isMerval && (
+            {missingPurchaseCCL ? (
+              <div className="rounded-lg bg-muted p-3 text-sm text-muted-foreground" role="status">Falta el CCL de compra</div>
+            ) : !isMerval && (
               <div className={cn(
                 "flex items-center justify-between p-3 rounded-lg",
                 position.returnUSD >= 0 ? "bg-success/10" : "bg-loss/10"
@@ -266,7 +320,7 @@ export function PositionCard({
                       </button>
                     </TooltipTrigger>
                     <TooltipContent className="max-w-[250px]">
-                      <p>Cuanto gano o perdio la accion en Wall Street, sin importar lo que hizo el dolar.</p>
+                      <p>{isBond ? 'Valor del bono en pesos convertido al CCL actual, comparado con el costo en USD de compra.' : 'Cuanto gano o perdio la accion en Wall Street, sin importar lo que hizo el dolar.'}</p>
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -324,7 +378,7 @@ export function PositionCard({
             </div>
 
             {/* CCL Effect — hidden for Merval */}
-            {!isMerval && (
+            {!isMerval && !missingPurchaseCCL && (
               <div className={cn(
                 "flex items-center justify-between p-3 rounded-lg",
                 position.cclEffect >= 0 ? "bg-success/10" : "bg-loss/10"
@@ -363,8 +417,10 @@ export function PositionCard({
             )}
           </div>
 
+          }
+
           {/* Target / Mi objetivo section */}
-          {hasTarget ? (
+          {position.role === 'satelite' && (hasTarget ? (
             <div className={cn(
               'rounded-lg border p-3 space-y-2 transition-colors duration-300',
               goalReached
@@ -390,7 +446,7 @@ export function PositionCard({
               </div>
 
               {/* Progress bar — only when there's a gain target */}
-              {targetGain !== null && targetGain > 0 && !lossReached && (
+              {targetGain !== null && targetGain > 0 && !lossReached && !missingPurchaseCCL && (
                 <div className="space-y-1">
                   <div className="h-2 rounded-full bg-border overflow-hidden">
                     <div
@@ -426,7 +482,7 @@ export function PositionCard({
                 Definir mi objetivo
               </button>
             </div>
-          )}
+          ))}
 
           {/* Daily change row */}
           {(() => {
@@ -470,13 +526,13 @@ export function PositionCard({
           {/* Price comparison */}
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="p-2 rounded-lg bg-secondary/50">
-              <p className="text-xs text-muted-foreground">Precio Prom.</p>
+              <p className="text-xs text-muted-foreground">{isBond ? 'Compra por VN' : 'Precio Prom.'}</p>
               <p className="text-sm font-semibold text-foreground mt-1">
                 {formatARS(position.avgPurchasePriceARS)}
               </p>
             </div>
             <div className="p-2 rounded-lg bg-secondary/50">
-              <p className="text-xs text-muted-foreground">Precio Teorico</p>
+              <p className="text-xs text-muted-foreground">{isBond ? 'Actual por VN' : 'Precio Teorico'}</p>
               <p className="text-sm font-semibold text-foreground mt-1">
                 {formatARS(position.theoreticalPrice)}
               </p>
@@ -496,7 +552,7 @@ export function PositionCard({
           </div>
 
           {/* Ratio correction hint — hidden for Merval */}
-          {!isMerval && (
+          {!isMerval && !isBond && (
             <div className="text-xs text-muted-foreground flex items-center justify-between">
               <span>El precio teorico no coincide con el de tu broker?</span>
               <button
@@ -512,15 +568,15 @@ export function PositionCard({
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div className="flex items-center gap-2">
               <DollarSign className="w-4 h-4 text-muted-foreground" />
-              {isMerval ? (
+              {isMerval || isBond ? (
                 <>
-                  <span className="text-muted-foreground">Precio ARS:</span>
-                  <span className="font-medium text-foreground ml-auto">{formatARS(position.currentStockPriceUSD)}</span>
+                  <span className="text-muted-foreground">{isBond ? 'ARS / 100 VN:' : 'Precio ARS:'}</span>
+                  <span className="font-medium text-foreground ml-auto">{formatARS(position.currentPrice?.value ?? position.currentStockPriceUSD)}</span>
                 </>
               ) : (
                 <>
                   <span className="text-muted-foreground">Stock USD:</span>
-                  <span className="font-medium text-foreground ml-auto">{formatUSD(position.currentStockPriceUSD)}</span>
+                  <span className="font-medium text-foreground ml-auto">{formatUSD(position.currentPrice?.value ?? position.currentStockPriceUSD)}</span>
                 </>
               )}
             </div>
@@ -529,7 +585,7 @@ export function PositionCard({
                 <div className="flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 text-muted-foreground" />
                   <span className="text-muted-foreground">CCL prom.:</span>
-                  <span className="font-medium text-foreground ml-auto">{formatARS(position.avgCclAtPurchase)}</span>
+                  <span className="font-medium text-foreground ml-auto">{missingPurchaseCCL ? '—' : formatARS(position.avgCclAtPurchase)}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 text-muted-foreground" />
@@ -545,7 +601,7 @@ export function PositionCard({
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Cantidad:</span>
               <span className="font-medium text-foreground">
-                {position.totalQuantity} {isMerval ? 'unidades' : 'CEDEARs'}
+                {position.totalQuantity} {isBond ? 'VN' : isMerval ? 'unidades' : 'CEDEARs'}
               </span>
             </div>
             <div className="flex justify-between text-sm">
@@ -554,7 +610,7 @@ export function PositionCard({
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Valor Actual:</span>
-              <span className="font-medium text-foreground">{formatARS(position.currentValue)}</span>
+              <span className="font-medium text-foreground">{missingBondPrice ? 'Sin cotización' : formatARS(position.currentValue)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">P&L:</span>
@@ -562,7 +618,7 @@ export function PositionCard({
                 "font-semibold",
                 isPositiveARS ? "text-success" : "text-loss"
               )}>
-                {formatARS(position.profitLoss)}
+                {missingBondPrice ? '—' : formatARS(position.profitLoss)}
               </span>
             </div>
           </div>
@@ -643,8 +699,8 @@ export function PositionCard({
                         <span className="ml-1 font-medium text-foreground">{purchase.quantity}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground">Precio:</span>
-                        <span className="ml-1 font-medium text-foreground">{formatARS(purchase.priceARS)}</span>
+                        <span className="text-muted-foreground">{isBond ? 'Precio / 100 VN:' : 'Precio:'}</span>
+                        <span className="ml-1 font-medium text-foreground">{formatARS(purchase.priceARS * (isBond ? 100 : 1))}</span>
                       </div>
                       {!isMerval && (
                         <>
@@ -652,10 +708,10 @@ export function PositionCard({
                             <span className="text-muted-foreground">CCL:</span>
                             <span className="ml-1 font-medium text-foreground">{formatARS(purchase.cclAtPurchase)}</span>
                           </div>
-                          <div>
+                          {!isBond && <div>
                             <span className="text-muted-foreground">Stock USD:</span>
                             <span className="ml-1 font-medium text-foreground">{formatUSD(purchase.stockPriceUSD)}</span>
-                          </div>
+                          </div>}
                         </>
                       )}
                     </div>
@@ -724,9 +780,11 @@ export function PositionCard({
         ticker={position.ticker}
         ratio={position.ratio}
         market={position.market}
+        yahooSymbol={position.yahooSymbol}
         purchase={editingPurchase}
         onSave={handleSavePurchase}
         mode={editingPurchase ? 'edit' : 'create'}
+        requiresThesis={hasUsdReturn(position) && position.returnUSD < 0}
       />
 
       {/* Target edit dialog */}

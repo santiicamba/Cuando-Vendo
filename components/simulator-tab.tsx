@@ -14,6 +14,10 @@ import {
 import { Position, CalculatedPosition, calculatePosition, formatARS, formatPercent } from '@/lib/types'
 import { getPositions, getMarketData } from '@/lib/store'
 import { cn } from '@/lib/utils'
+import { calculateSale, getStrategyStatus, updateTrailing } from '@/lib/strategy'
+import { getStrategyConfig } from '@/lib/strategy-config'
+import { excessUnits } from '@/lib/pending-actions'
+import { formatUSD } from '@/lib/types'
 
 interface SimulatorTabProps {
   onSwitchToHome: () => void
@@ -24,6 +28,7 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
   const [calculatedPositions, setCalculatedPositions] = useState<CalculatedPosition[]>([])
   const [currentCCL, setCurrentCCL] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
+  const [config] = useState(getStrategyConfig)
 
   // Slider states (center = 0%)
   const [cclChange, setCclChange] = useState(0) // -50 to +100 (0 is center at 0% change)
@@ -57,17 +62,19 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
       const priceChange = override !== undefined ? override : globalMarketChange
       
       // Simulate new stock price
-      const simulatedStockPrice = pos.currentStockPriceUSD * (1 + priceChange / 100)
+      const simulatedStockPrice = (pos.currentPrice?.value ?? pos.currentStockPriceUSD) * (1 + priceChange / 100)
       
       // Create simulated position
       const simPos: Position = {
         ...pos,
         currentStockPriceUSD: simulatedStockPrice,
+        currentPrice: { value: simulatedStockPrice, currency: pos.market === 'MERVAL' || pos.market === 'BOND' ? 'ARS' : 'USD' },
       }
       
-      return calculatePosition(simPos, simulatedCCL)
+      const calculated = calculatePosition(simPos, simulatedCCL)
+      return { ...calculated, ...updateTrailing(calculated, config) }
     })
-  }, [positions, positionOverrides, globalMarketChange, simulatedCCL])
+  }, [positions, positionOverrides, globalMarketChange, simulatedCCL, config])
 
   const simulatedValue = useMemo(() => {
     return simulatedPositions.reduce((sum, p) => sum + p.currentValue, 0)
@@ -134,8 +141,8 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
 
       {/* Sticky summary card */}
       <Card className={cn(
-        "sticky top-0 z-10 border-2 transition-colors duration-300",
-        isPositive ? "bg-success/10 border-success/30" : "bg-loss/10 border-loss/30"
+        "sticky top-0 z-10 border-2 bg-card text-card-foreground transition-colors duration-300",
+        isPositive ? "border-success/30" : "border-loss/30"
       )}>
         <CardContent className="py-4 space-y-1">
           <div className="flex justify-between text-sm">
@@ -155,10 +162,25 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
         </CardContent>
       </Card>
 
+      <Card><CardHeader><CardTitle>Reglas en este escenario</CardTitle></CardHeader><CardContent className="flex flex-col gap-3 text-sm">
+        <p className="text-muted-foreground">Estimaciones independientes al precio simulado. No se ejecutan ventas ni se modifican datos.</p>
+        {simulatedPositions.map(p => {
+          const status = getStrategyStatus(p, config)
+          const sale = calculateSale(p, status, simulatedCCL)
+          const excess = excessUnits(p, simulatedValue, config.positionLimit)
+          const thesisStop = !!(p.thesis?.invalidationUSD && p.currentPriceUSD > 0 && p.currentPriceUSD <= p.thesis.invalidationUSD)
+          if (!['step', 'overdue', 'stop', 'trailing'].includes(status.kind) && !excess && !thesisStop) return null
+          return <div key={p.id} className="flex flex-col gap-1 border-t border-border pt-3"><strong>{p.ticker}</strong>{['step', 'overdue', 'stop', 'trailing'].includes(status.kind) && <p>{status.step ? `${status.label} (escalón ${status.step})` : status.label}{sale ? ` · ${sale.units} unidades · al núcleo ${formatUSD(Math.max(0, sale.gainUSD))}` : ' · falta precio o CCL para calcular unidades y ganancia'}</p>}{thesisStop && <p>Precio de invalidación de tesis alcanzado.</p>}{excess > 0 && <p>Supera el tope de {config.positionLimit}% · {excess} unidades para volver al límite.</p>}</div>
+        })}
+        {!simulatedPositions.some(p => ['step', 'overdue', 'stop', 'trailing'].includes(getStrategyStatus(p, config).kind) || excessUnits(p, simulatedValue, config.positionLimit) > 0 || !!(p.thesis?.invalidationUSD && p.currentPriceUSD > 0 && p.currentPriceUSD <= p.thesis.invalidationUSD)) && <p>Sin reglas activadas.</p>}
+      </CardContent></Card>
+
       {/* Preset scenarios */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Card 
           className="cursor-pointer hover:border-loss/50 transition-colors border-border/50"
+          role="button" tabIndex={0}
+          onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); applyPreset(-20, -30) } }}
           onClick={() => applyPreset(-20, -30)}
         >
           <CardContent className="py-4">
@@ -169,6 +191,8 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
         </Card>
         <Card 
           className="cursor-pointer hover:border-success/50 transition-colors border-border/50"
+          role="button" tabIndex={0}
+          onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); applyPreset(40, 25) } }}
           onClick={() => applyPreset(40, 25)}
         >
           <CardContent className="py-4">
@@ -192,6 +216,7 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
             </span>
           </div>
           <Slider
+            aria-label="Cambio del CCL"
             value={[cclChange]}
             onValueChange={([v]) => setCclChange(v)}
             min={-50}
@@ -212,6 +237,7 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
             Si todas las acciones suben o bajan un {globalMarketChange >= 0 ? '+' : ''}{globalMarketChange}%...
           </label>
           <Slider
+            aria-label="Cambio del mercado"
             value={[globalMarketChange]}
             onValueChange={([v]) => setGlobalMarketChange(v)}
             min={-50}
@@ -250,12 +276,13 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
                   </div>
                   <div className="text-right">
                     <p className={cn("text-sm font-medium", simPos.returnUSD >= 0 ? "text-success" : "text-loss")}>
-                      {formatPercent(simPos.returnUSD)}
+                      {pos.market === 'MERVAL' ? formatPercent(simPos.returnARS) : simPos.purchasePriceUSD > 0 ? formatPercent(simPos.returnUSD) : 'Falta el CCL de compra'}
                     </p>
                     <p className="text-xs text-muted-foreground">{formatARS(simPos.currentValue)}</p>
                   </div>
                 </div>
                 <Slider
+                  aria-label={`Cambio de ${pos.ticker}`}
                   value={[effectiveChange]}
                   onValueChange={([v]) => handlePositionOverride(pos.id, v)}
                   min={-80}

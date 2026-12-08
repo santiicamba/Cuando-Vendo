@@ -3,9 +3,13 @@ export interface CEDEAR {
   name: string
   ratio: number
   market: string
+  yahooSymbol?: string
+  kind?: 'stock' | 'etf' | 'leveraged' | 'local'
 }
 
 export const CEDEARS: CEDEAR[] = [
+  { ticker: "GD30", name: "Bono Global 2030", ratio: 1, market: "BOND" },
+  { ticker: "GD35", name: "Bono Global 2035", ratio: 1, market: "BOND" },
   { ticker: "AAPL", name: "Apple Inc.", ratio: 20, market: "NASDAQ" },
   { ticker: "MSFT", name: "Microsoft Corp.", ratio: 30, market: "NASDAQ" },
   { ticker: "AMZN", name: "Amazon.com Inc.", ratio: 144, market: "NYSE" },

@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Settings } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { StrategyParameters } from '@/components/strategy-parameters'
+import { getStrategyConfig, STRATEGY_KEY } from '@/lib/strategy-config'
+import { SALES_KEY, isValidSale, replaySales } from '@/lib/sales'
+import { getNotificationPermission, requestNotificationPermission } from '@/lib/alerts'
+import type { Position } from '@/lib/types'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 
 const BACKUP_KEY = 'cedear-last-backup'
@@ -11,10 +16,12 @@ const isAppKey = (key: string) => key.startsWith('cedear-') || key === 'welcomeS
 
 export function StrategySettings() {
   const [lastBackup, setLastBackup] = useState<string | null>(null)
+  const [permission, setPermission] = useState<ReturnType<typeof getNotificationPermission>>('default')
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setLastBackup(localStorage.getItem(BACKUP_KEY))
+    setPermission(getNotificationPermission())
   }, [])
 
   const backupTime = lastBackup ? Date.parse(lastBackup) : NaN
@@ -31,6 +38,8 @@ export function StrategySettings() {
           if (value !== null) data[key] = value
         }
       }
+      data[STRATEGY_KEY] = JSON.stringify(getStrategyConfig())
+      data[SALES_KEY] = localStorage.getItem(SALES_KEY) ?? '[]'
       data[BACKUP_KEY] = now
       const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, data }, null, 2)], { type: 'application/json' }))
       const link = document.createElement('a')
@@ -54,10 +63,20 @@ export function StrategySettings() {
       const entries = Object.entries(parsed.data)
       if (!entries.length || entries.some(([key, value]) => !isAppKey(key) || typeof value !== 'string')) throw new Error('El respaldo contiene datos inválidos.')
       const data = Object.fromEntries(entries) as Record<string, string>
-      for (const key of ['cedear-positions', 'cedear-market-data', 'cedear-alerts', 'cedear-alerts-triggered']) {
+      for (const key of ['cedear-positions', 'cedear-market-data', 'cedear-alerts', 'cedear-alerts-triggered', 'cedear-strategy-alerts-triggered', STRATEGY_KEY, SALES_KEY]) {
         if (key in data) JSON.parse(data[key])
       }
       if ('cedear-positions' in data && !Array.isArray(JSON.parse(data['cedear-positions']))) throw new Error('Las posiciones del respaldo no son válidas.')
+      if (SALES_KEY in data) {
+        const sales: unknown = JSON.parse(data[SALES_KEY])
+        if (!Array.isArray(sales) || !sales.every(isValidSale)) throw new Error('Las ventas del respaldo no son válidas.')
+        const positions: Position[] = 'cedear-positions' in data ? JSON.parse(data['cedear-positions']) : []
+        if (new Set(sales.map(sale => sale.id)).size !== sales.length || sales.some(sale => !positions.some(position => position.id === sale.positionId && Array.isArray(position.purchases)))) throw new Error('Hay ventas sin una posición válida en el respaldo.')
+        for (const position of positions.filter(p => sales.some(s => s.positionId === p.id))) {
+          const ledger = replaySales(position, sales)
+          if (ledger.sales.some(calculated => { const original = sales.find(s => s.id === calculated.id)!; return Math.abs(original.gainUSD - calculated.gainUSD) > 0.001 || Math.abs(original.capitalRecoveredUSD - calculated.capitalRecoveredUSD) > 0.001 })) throw new Error('Los importes de ventas del respaldo no coinciden con sus compras.')
+        }
+      }
       if (!window.confirm('Esto reemplazará los datos actuales de la app por los del respaldo. ¿Querés continuar?')) return
       const previous: Record<string, string> = {}
       for (let i = 0; i < localStorage.length; i++) {
@@ -81,19 +100,22 @@ export function StrategySettings() {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" aria-label={backupOverdue ? 'Ajustes de estrategia: respaldo pendiente' : 'Ajustes de estrategia'}>
+        <Button variant="ghost" size="icon" className="relative" aria-label={backupOverdue ? 'Ajustes de estrategia: respaldo pendiente' : 'Ajustes de estrategia'}>
           <Settings className="size-5" />
-          {backupOverdue && <span className="text-sm">Respaldo pendiente</span>}
+          {backupOverdue && <span aria-hidden="true" className="absolute right-1 top-1 size-2 rounded-full bg-loss" />}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Ajustes de estrategia</DialogTitle>
-          <DialogDescription>Guardá y restaurá los datos de esta aplicación en este navegador.</DialogDescription>
+          <DialogDescription>Configurá tus parámetros y administrá el respaldo de tus datos.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2"><h3 className="font-semibold">Notificaciones</h3><p className="text-sm text-muted-foreground">Las notificaciones del navegador solo se comprueban mientras la app está abierta; no suenan con la app cerrada. Las alertas también aparecen en Acciones pendientes.</p><Button variant="outline" onClick={async () => { const next = await requestNotificationPermission(); setPermission(next); if (next === 'granted') window.dispatchEvent(new Event('cedear-notification-permission')) }} disabled={permission === 'granted' || permission === 'unsupported'}>{permission === 'granted' ? 'Notificaciones activadas' : permission === 'denied' ? 'Permiso bloqueado en el navegador' : permission === 'unsupported' ? 'No disponibles en este navegador' : 'Activar notificaciones'}</Button></div>
+        <StrategyParameters />
+        <div className="flex flex-col gap-4 border-t border-border pt-4">
+          <h3 className="font-semibold">Respaldo</h3>
           <p className="text-sm text-muted-foreground" role={backupOverdue ? 'status' : undefined}>
-            {backupOverdue ? 'Hace más de 30 días que no guardás un respaldo, o todavía no lo hiciste.' : `Último respaldo: ${new Date(lastBackup!).toLocaleDateString('es-AR')}.`}
+            {backupOverdue ? 'Respaldo pendiente: hace más de 30 días que no guardás uno, o todavía no lo hiciste.' : `Último respaldo: ${new Date(lastBackup!).toLocaleDateString('es-AR')}.`}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={exportBackup}>Exportar respaldo</Button>

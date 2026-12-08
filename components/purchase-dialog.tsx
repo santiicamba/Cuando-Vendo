@@ -22,7 +22,9 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { Purchase } from '@/lib/types'
+import { stockUrl } from '@/lib/stock-url'
 import { cn } from '@/lib/utils'
+import { useHistoricalCCL } from '@/hooks/use-historical-ccl'
 
 interface PurchaseDialogProps {
   open: boolean
@@ -30,26 +32,31 @@ interface PurchaseDialogProps {
   ticker: string
   ratio: number
   market: string
+  yahooSymbol?: string
   purchase?: Purchase | null
   onSave: (data: Omit<Purchase, 'id'>) => void
   mode: 'create' | 'edit'
+  requiresThesis?: boolean
 }
 
 type FetchStatus = 'idle' | 'loading' | 'success' | 'error'
 
-export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purchase, onSave, mode }: PurchaseDialogProps) {
+export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, yahooSymbol, purchase, onSave, mode, requiresThesis = false }: PurchaseDialogProps) {
   const isMerval = market === 'MERVAL'
+  const isBond = market === 'BOND'
   const [purchaseDate, setPurchaseDate] = useState<Date | undefined>(undefined)
   const [priceARS, setPriceARS] = useState('')
   const [cclAtPurchase, setCclAtPurchase] = useState('')
+  const historicalCCL = useHistoricalCCL(setCclAtPurchase)
   const [quantity, setQuantity] = useState('')
   const [stockPriceUSD, setStockPriceUSD] = useState('')
   const [priceFetchStatus, setPriceFetchStatus] = useState<FetchStatus>('idle')
+  const [thesisConfirmed, setThesisConfirmed] = useState(false)
 
   const fetchStockPrice = useCallback(async () => {
     setPriceFetchStatus('loading')
     try {
-      const response = await fetch(`/api/stock/${encodeURIComponent(ticker)}`)
+      const response = await fetch(stockUrl(ticker, market, yahooSymbol))
       const data = await response.json()
       
       if (data.success && data.price) {
@@ -63,13 +70,14 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
       console.error(`Error fetching price for ${ticker}:`, error)
       setPriceFetchStatus('error')
     }
-  }, [ticker])
+  }, [ticker, market, yahooSymbol])
 
   useEffect(() => {
     if (open) {
+      setThesisConfirmed(false)
       if (mode === 'edit' && purchase) {
         setPurchaseDate(new Date(purchase.date))
-        setPriceARS(purchase.priceARS.toString())
+        setPriceARS((isBond ? purchase.priceARS * 100 : purchase.priceARS).toString())
         setCclAtPurchase(purchase.cclAtPurchase.toString())
         setQuantity(purchase.quantity.toString())
         setStockPriceUSD(purchase.stockPriceUSD.toString())
@@ -82,12 +90,19 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
         setStockPriceUSD('')
         setPriceFetchStatus('idle')
         // Fetch current price for new non-Merval purchase
-        if (!isMerval) fetchStockPrice()
+        if (!isMerval && !isBond) fetchStockPrice()
       }
     }
   }, [open, mode, purchase, fetchStockPrice])
 
   const handleSave = () => {
+    if (mode === 'create' && requiresThesis && !thesisConfirmed) return
+    if (isBond) {
+      if (!purchaseDate || !(Number(priceARS) > 0) || !(Number(cclAtPurchase) > 0) || !(Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0)) return
+      onSave({ date: purchaseDate.toISOString(), quantity: Number(quantity), priceARS: Number(priceARS) / 100, cclAtPurchase: Number(cclAtPurchase), stockPriceUSD: Number(priceARS) })
+      onOpenChange(false)
+      return
+    }
     if (isMerval) {
       if (!purchaseDate || !priceARS || !quantity) return
       onSave({
@@ -128,7 +143,7 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
     onOpenChange(false)
   }
 
-  const isValid = isMerval
+  const isValid = isBond ? !!(purchaseDate && Number(priceARS) > 0 && Number(cclAtPurchase) > 0 && Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0) : isMerval
     ? !!(purchaseDate && priceARS && quantity)
     : !!(purchaseDate && priceARS && cclAtPurchase && quantity && stockPriceUSD)
 
@@ -170,7 +185,7 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
                 <Calendar
                   mode="single"
                   selected={purchaseDate}
-                  onSelect={setPurchaseDate}
+                  onSelect={date => { setPurchaseDate(date); void historicalCCL.lookup(date, !isMerval) }}
                   disabled={(date) => date > new Date()}
                   locale={es}
                   initialFocus
@@ -210,7 +225,7 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
           ) : (
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="priceARS">Precio por Unidad (ARS)</Label>
+              <Label htmlFor="priceARS">{isBond ? 'Precio de compra (ARS por 100 VN)' : 'Precio por Unidad (ARS)'}</Label>
               <Input
                 id="priceARS"
                 type="number"
@@ -231,14 +246,15 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
                 min="0"
                 placeholder="ej: 1150"
                 value={cclAtPurchase}
-                onChange={(e) => setCclAtPurchase(e.target.value)}
+                onChange={(e) => historicalCCL.manualChange(e.target.value)}
                 className="bg-card"
               />
             </div>
           </div>
           )}
 
-          {!isMerval && (
+          {historicalCCL.message && !isMerval && <p role="status" className="text-sm text-muted-foreground">{historicalCCL.message}</p>}
+          {!isMerval && !isBond && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label htmlFor="stockPriceUSD">Precio Stock USD (al comprar)</Label>
@@ -280,11 +296,14 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
           )}
         </div>
 
+        {mode === 'create' && requiresThesis && (
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={thesisConfirmed} onChange={event => setThesisConfirmed(event.target.checked)} /> <span>Estás promediando a la baja. ¿Tenés una tesis nueva escrita?</span></label>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button onClick={handleSave} disabled={!isValid}>
+          <Button onClick={handleSave} disabled={!isValid || (mode === 'create' && requiresThesis && !thesisConfirmed)}>
             {mode === 'create' ? 'Agregar Compra' : 'Guardar Cambios'}
           </Button>
         </DialogFooter>

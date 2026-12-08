@@ -62,11 +62,11 @@ export function PortfolioSummary({ summary }: PortfolioSummaryProps) {
         <Card className="bg-card border-border/50 lg:col-span-1">
           <CardContent className="pt-0">
             <div className="space-y-2">
-              {/* Return USD (CEDEARs) */}
+              {/* Return USD (con CCL) */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <DollarSign className={cn("w-4 h-4", isPositiveUSD ? "text-success" : "text-loss")} />
-                  <span className="text-xs text-muted-foreground">USD (CEDEARs)</span>
+                  <span className="text-xs text-muted-foreground">USD (con CCL)</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button className="text-muted-foreground hover:text-foreground">
@@ -74,14 +74,14 @@ export function PortfolioSummary({ summary }: PortfolioSummaryProps) {
                       </button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      <p>Rendimiento puro de las acciones</p>
+                      <p>Rendimiento de posiciones con costo en dólares; en bonos se convierte el valor en pesos al CCL actual.</p>
                     </TooltipContent>
                   </Tooltip>
                 </div>
                 <div className="flex items-center gap-1">
-                  {isPositiveUSD ? <TrendingUp className="w-3 h-3 text-success" /> : <TrendingDown className="w-3 h-3 text-loss" />}
-                  <span className={cn("text-sm font-bold", isPositiveUSD ? "text-success" : "text-loss")}>
-                    {formatPercent(summary.overallReturnUSD)}
+                  {summary.hasUsdReturn && (isPositiveUSD ? <TrendingUp className="w-3 h-3 text-success" /> : <TrendingDown className="w-3 h-3 text-loss" />)}
+                  <span className={cn("text-sm font-bold", summary.hasUsdReturn ? (isPositiveUSD ? "text-success" : "text-loss") : "text-muted-foreground")}>
+                    {summary.hasUsdReturn ? formatPercent(summary.overallReturnUSD) : '—'}
                   </span>
                 </div>
               </div>
@@ -114,7 +114,7 @@ export function PortfolioSummary({ summary }: PortfolioSummaryProps) {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <ArrowUpDown className={cn("w-4 h-4", isPositiveCCL ? "text-success" : "text-loss")} />
-                  <span className="text-xs text-muted-foreground">CCL (CEDEARs)</span>
+                  <span className="text-xs text-muted-foreground">Efecto CCL</span>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button className="text-muted-foreground hover:text-foreground">
@@ -127,9 +127,9 @@ export function PortfolioSummary({ summary }: PortfolioSummaryProps) {
                   </Tooltip>
                 </div>
                 <div className="flex items-center gap-1">
-                  {isPositiveCCL ? <TrendingUp className="w-3 h-3 text-success" /> : <TrendingDown className="w-3 h-3 text-loss" />}
-                  <span className={cn("text-sm font-bold", isPositiveCCL ? "text-success" : "text-loss")}>
-                    {formatPercent(summary.overallCclEffect)}
+                  {summary.hasUsdReturn && (isPositiveCCL ? <TrendingUp className="w-3 h-3 text-success" /> : <TrendingDown className="w-3 h-3 text-loss" />)}
+                  <span className={cn("text-sm font-bold", summary.hasUsdReturn ? (isPositiveCCL ? "text-success" : "text-loss") : "text-muted-foreground")}>
+                    {summary.hasUsdReturn ? formatPercent(summary.overallCclEffect) : '—'}
                   </span>
                 </div>
               </div>
