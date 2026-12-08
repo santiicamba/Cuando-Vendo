@@ -80,6 +80,8 @@ export function PositionCard({
 
   const isPositiveARS = position.returnARS >= 0
   const isMerval = position.market === 'MERVAL'
+  const priceTime = position.priceUpdatedAt ? Date.parse(position.priceUpdatedAt) : NaN
+  const isPriceStale = position.priceFetchError || !Number.isFinite(priceTime) || Date.now() - priceTime > 24 * 60 * 60 * 1000
 
   // --- Target system ---
   const hasTarget = position.targetGainUSD !== null || position.stopLossUSD !== null
@@ -202,16 +204,16 @@ export function PositionCard({
                   <Badge variant="outline" className="text-xs">
                     {position.market}
                   </Badge>
-                  {position.priceFetchError && (
+                  {isPriceStale && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="inline-flex items-center gap-1 text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
                           <AlertTriangle className="w-3 h-3" />
-                          Precio desactualizado
+                          Precio viejo
                         </span>
                       </TooltipTrigger>
                       <TooltipContent>
-                        <p>No se pudo actualizar el precio. Mostrando el ultimo valor conocido.</p>
+                        <p>El precio no se pudo actualizar o su última actualización no está confirmada o tiene más de 24 horas.</p>
                       </TooltipContent>
                     </Tooltip>
                   )}

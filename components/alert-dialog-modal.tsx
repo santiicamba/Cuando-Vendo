@@ -20,7 +20,7 @@ import {
   setAlert,
   getNotificationPermission,
   requestNotificationPermission,
-  NotificationPermission,
+  NotificationPermissionState,
 } from '@/lib/alerts'
 import { cn } from '@/lib/utils'
 
@@ -42,7 +42,7 @@ export function AlertDialogModal({
   const [enabled, setEnabled] = useState(false)
   const [targetGain, setTargetGain] = useState('')
   const [stopLoss, setStopLoss] = useState('')
-  const [permission, setPermission] = useState<NotificationPermission>('default')
+  const [permission, setPermission] = useState<NotificationPermissionState>('default')
   const [requesting, setRequesting] = useState(false)
 
   // Load existing config and current permission whenever dialog opens

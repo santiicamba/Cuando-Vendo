@@ -43,6 +43,7 @@ function migratePosition(legacy: LegacyPosition): Position {
   }
 
   return {
+    ...legacy,
     id: legacy.id,
     ticker: legacy.ticker,
     name: legacy.name,
@@ -51,8 +52,12 @@ function migratePosition(legacy: LegacyPosition): Position {
     market: legacy.market,
     purchases: [purchase],
     currentStockPriceUSD: legacy.stockPriceUSD,
+    currentPrice: { value: legacy.stockPriceUSD, currency: legacy.market === 'MERVAL' ? 'ARS' : 'USD' },
+    priceUpdatedAt: null,
     previousCloseUSD: legacy.previousCloseUSD ?? null,
     priceFetchError: legacy.priceFetchError ?? false,
+    targetGainUSD: null,
+    stopLossUSD: null,
     createdAt: legacy.createdAt,
     updatedAt: legacy.updatedAt,
   }
@@ -73,11 +78,14 @@ export function getPositions(): Position[] {
     }
     // Ensure new fields exist (including optional target fields)
     const pos = p as Position
+    if (!pos.currentPrice || pos.priceUpdatedAt === undefined) needsSave = true
     return {
-      targetGainUSD: null,
-      stopLossUSD: null,
       ...pos,
+      targetGainUSD: pos.targetGainUSD ?? null,
+      stopLossUSD: pos.stopLossUSD ?? null,
       currentStockPriceUSD: pos.currentStockPriceUSD ?? 0,
+      currentPrice: pos.currentPrice ?? { value: pos.currentStockPriceUSD ?? 0, currency: pos.market === 'MERVAL' ? 'ARS' : 'USD' },
+      priceUpdatedAt: pos.priceUpdatedAt ?? null,
       previousCloseUSD: pos.previousCloseUSD ?? null,
       priceFetchError: pos.priceFetchError ?? false,
       purchases: pos.purchases ?? [],
@@ -94,7 +102,10 @@ export function getPositions(): Position[] {
 
 export function savePositions(positions: Position[]): void {
   if (typeof window === 'undefined') return
-  localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions))
+  localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions.map(position => ({
+    ...position,
+    currentPrice: { value: position.currentStockPriceUSD, currency: position.market === 'MERVAL' ? 'ARS' : 'USD' },
+  }))))
 }
 
 export function addPosition(data: {
@@ -139,6 +150,8 @@ export function addPosition(data: {
       id: crypto.randomUUID(),
     }],
     currentStockPriceUSD: data.purchase.stockPriceUSD,
+    currentPrice: { value: data.purchase.stockPriceUSD, currency: data.market === 'MERVAL' ? 'ARS' : 'USD' },
+    priceUpdatedAt: null,
     previousCloseUSD: null,
     priceFetchError: false,
     targetGainUSD: null,
