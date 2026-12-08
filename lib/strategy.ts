@@ -26,7 +26,16 @@ export function getTrailingInfo(position: CalculatedPosition, config: StrategyCo
 
 export function getStrategyStatus(position: CalculatedPosition, config: StrategyConfig): StrategyStatus {
   if (position.totalQuantity <= 0) return { kind: 'none', label: 'Sin unidades' }
-  if (position.role === 'bono') return { kind: 'bond', label: 'Bono: estrategia en fase 3' }
+  if (position.market === 'BOND') {
+    const bond = config.bonds[position.ticker]
+    const price = position.currentPrice?.value ?? position.currentStockPriceUSD
+    if (!(price > 0)) return { kind: 'missing', label: 'Falta precio manual' }
+    if (bond?.invalidationPrice && price <= bond.invalidationPrice) return { kind: 'stop', label: 'Invalidación: revisar venta total' }
+    const reached = bond?.priceTargets?.map((target, i) => ({ target, step: i + 1 })).filter(item => item.target && price >= item.target && !position.stepsDone.includes(item.step)) ?? []
+    if (reached.length) return { kind: reached.length > 1 ? 'overdue' : 'step', label: `Objetivo ${reached[0].step}: vender 1/3`, step: reached[0].step, fraction: 100 / 3 }
+    return { kind: 'none', label: bond?.priceTargets?.some(Boolean) || bond?.invalidationPrice ? 'En seguimiento' : 'Configurar objetivos del bono' }
+  }
+  if (position.role === 'bono') return { kind: 'missing', label: 'El bono requiere mercado BOND' }
   if (position.role === 'nucleo') return { kind: 'none', label: 'Sin acción' }
   if (!hasUsdReturn(position)) return { kind: 'missing', label: position.market === 'MERVAL' ? 'Sin rendimiento USD disponible' : position.purchasePriceUSD <= 0 ? 'Sin rendimiento USD (falta CCL)' : 'Sin rendimiento USD (falta precio)' }
   if (getTrailingInfo(position, config)?.triggered) return { kind: 'trailing', label: 'VENDER TODO (trailing)' }
@@ -52,7 +61,7 @@ export function calculateSale(position: CalculatedPosition, status: StrategyStat
   const isFullSale = status.kind === 'stop' || status.kind === 'trailing'
   if (!isFullSale && !status.step) return null
   const originalUnits = position.totalQuantity + position.unitsSold
-  const theoreticalUnits = isFullSale ? position.totalQuantity : (status.step === 4 ? position.totalQuantity : originalUnits) * (status.fraction ?? 0) / 100
+  const theoreticalUnits = isFullSale ? position.totalQuantity : position.market === 'BOND' && status.step === 3 ? position.totalQuantity : (status.step === 4 ? position.totalQuantity : originalUnits) * (status.fraction ?? 0) / 100
   const units = Math.max(0, Math.min(position.totalQuantity, Math.round(theoreticalUnits)))
   const proceedsUSD = units * position.currentPriceUSD
   const costUSD = units * position.purchasePriceUSD

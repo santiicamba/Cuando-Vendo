@@ -20,6 +20,7 @@ import { hasUsdReturn } from '@/lib/strategy'
 import { type CEDEAR } from '@/lib/cedears'
 import { stockUrl } from '@/lib/stock-url'
 import { cn } from '@/lib/utils'
+import { useHistoricalCCL } from '@/hooks/use-historical-ccl'
 
 interface PositionDialogProps {
   open: boolean
@@ -45,6 +46,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
   const [purchaseDate, setPurchaseDate] = useState<Date | undefined>(undefined)
   const [priceARS, setPriceARS] = useState('')
   const [cclAtPurchase, setCclAtPurchase] = useState('')
+  const historicalCCL = useHistoricalCCL(setCclAtPurchase)
   const [quantity, setQuantity] = useState('')
   const [stockPriceUSD, setStockPriceUSD] = useState('')
   const [customRatio, setCustomRatio] = useState('')
@@ -92,6 +94,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
   }, [open])
 
   const isMerval = selectedCedear?.market === 'MERVAL'
+  const isBond = selectedCedear?.market === 'BOND'
 
   const handleCedearSelect = (cedear: CEDEAR | null) => {
     setSelectedCedear(cedear)
@@ -99,7 +102,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
     if (cedear) {
       if (!useCustomRatio) setCustomRatio(cedear.ratio.toString())
       // Only auto-fetch price for non-Merval tickers
-      if (cedear.market !== 'MERVAL') {
+      if (cedear.market !== 'MERVAL' && cedear.market !== 'BOND') {
         fetchStockPrice(cedear)
       } else {
         setStockPriceUSD('')
@@ -113,6 +116,12 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
 
   const handleSave = () => {
     if (requiresThesis && !thesisConfirmed) return
+    if (isBond) {
+      if (!selectedCedear || !purchaseDate || !(Number(priceARS) > 0) || !(Number(cclAtPurchase) > 0) || !(Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0)) return
+      onSave({ ticker: selectedCedear.ticker, name: selectedCedear.name, ratio: 1, ratioOverridden: false, market: 'BOND', purchase: { date: purchaseDate.toISOString(), quantity: Number(quantity), priceARS: Number(priceARS) / 100, cclAtPurchase: Number(cclAtPurchase), stockPriceUSD: Number(priceARS) }, targetGainUSD: null, stopLossUSD: null })
+      onOpenChange(false)
+      return
+    }
     if (isMerval) {
       if (!selectedCedear || !purchaseDate || !priceARS || !quantity) return
       onSave({
@@ -172,7 +181,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
     onOpenChange(false)
   }
 
-  const isValid = isMerval
+  const isValid = isBond ? !!(selectedCedear && purchaseDate && Number(priceARS) > 0 && Number(cclAtPurchase) > 0 && Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0) : isMerval
     ? !!(selectedCedear && purchaseDate && priceARS && quantity)
     : !!(selectedCedear && purchaseDate && priceARS && cclAtPurchase && quantity && stockPriceUSD)
 
@@ -258,7 +267,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
                 <Calendar
                   mode="single"
                   selected={purchaseDate}
-                  onSelect={setPurchaseDate}
+                  onSelect={date => { setPurchaseDate(date); void historicalCCL.lookup(date, !isMerval) }}
                   disabled={(date) => date > new Date()}
                   locale={es}
                   initialFocus
@@ -300,7 +309,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
             /* Non-Merval: price + CCL grid */
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="priceARS">Precio por Unidad (ARS)</Label>
+                <Label htmlFor="priceARS">{isBond ? 'Precio de compra (ARS por 100 VN)' : 'Precio por Unidad (ARS)'}</Label>
                 <Input
                   id="priceARS"
                   type="number"
@@ -321,14 +330,15 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
                   min="0"
                   placeholder="ej: 1150"
                   value={cclAtPurchase}
-                  onChange={(e) => setCclAtPurchase(e.target.value)}
+                  onChange={(e) => historicalCCL.manualChange(e.target.value)}
                   className="bg-card"
                 />
               </div>
             </div>
           )}
 
-          {!isMerval && (
+          {historicalCCL.message && !isMerval && <p role="status" className="text-sm text-muted-foreground">{historicalCCL.message}</p>}
+          {!isMerval && !isBond && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="stockPriceUSD">Precio del Activo (USD)</Label>
@@ -378,7 +388,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
           )}
 
           {/* Ratio section — hidden for Merval */}
-          {!isMerval && (
+          {!isMerval && !isBond && (
           <div className="border border-border rounded-lg p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
@@ -413,7 +423,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
             </p>
           </div>
           )}
-          <div className="border border-border rounded-lg p-4 space-y-3">
+          {!isBond && <div className="border border-border rounded-lg p-4 space-y-3">
             <div>
               <p className="text-sm font-medium text-foreground">Mi objetivo</p>
               <p className="text-xs text-muted-foreground mt-0.5">Opcional — podes completar esto despues</p>
@@ -449,7 +459,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
             <p className="text-xs text-muted-foreground">
               Se comparará con el retorno en USD de la posicion.
             </p>
-          </div>
+          </div>}
 
           {requiresThesis && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={thesisConfirmed} onChange={event => setThesisConfirmed(event.target.checked)} /> <span>Estás promediando a la baja. ¿Tenés una tesis nueva escrita?</span></label>}
           {/* Bottom spacer so last field clears the fixed footer */}

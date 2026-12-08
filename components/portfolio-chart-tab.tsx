@@ -83,6 +83,7 @@ export function PortfolioChartTab({ onSwitchToHome }: PortfolioChartTabProps) {
 
   // Get category for a position
   const getCategory = useCallback((pos: CalculatedPosition): string => {
+    if (pos.market === 'BOND') return 'Bonos'
     if (pos.market === 'MERVAL') return 'Acciones Locales'
     if (pos.market === 'BOND') return 'Bonos'
     return 'CEDEARs'

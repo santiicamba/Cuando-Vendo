@@ -102,7 +102,6 @@ export function StrategyParameters() {
           </FieldGroup>
         </fieldset>
       ))}
-      <p className="text-sm text-muted-foreground">Los tres objetivos de precio y la invalidación de cada bono se configurarán por bono en la fase 3.</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit">Guardar parámetros</Button>
         <Button type="button" variant="outline" onClick={restoreDefaults}>Restaurar valores por defecto</Button>

@@ -27,7 +27,7 @@ export function PositionStrategy({ position, config, cclRate, portfolioValue, on
   const validUnits = unitsSold.trim() !== '' && Number.isSafeInteger(Number(unitsSold)) && Number(unitsSold) >= 0
 
   function openEdit() {
-    setRole(position.role); setTheme(position.theme); setUnitsSold(String(position.unitsSold)); setStepsDone(position.stepsDone); setEditing(true)
+    setRole(position.market === 'BOND' ? 'bono' : position.role === 'bono' ? 'satelite' : position.role); setTheme(position.theme); setUnitsSold(String(position.unitsSold)); setStepsDone(position.stepsDone); setEditing(true)
   }
 
   return <>
@@ -44,7 +44,7 @@ export function PositionStrategy({ position, config, cclRate, portfolioValue, on
     </div>
     <Dialog open={editing} onOpenChange={setEditing}><DialogContent><DialogHeader><DialogTitle>Editar estrategia · {position.ticker}</DialogTitle><DialogDescription>Registrá ventas y escalones anteriores sin modificar las compras. Las ventas registradas en el historial no pueden quitarse desde aquí.</DialogDescription></DialogHeader>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2"><Label htmlFor={`role-${position.id}`}>Rol</Label><select id={`role-${position.id}`} className="h-10 rounded-md border border-input bg-background px-3 text-foreground" value={role} onChange={event => setRole(event.target.value as Position['role'])}><option value="satelite">Satélite</option><option value="nucleo">Núcleo</option><option value="bono">Bono</option></select></div>
+        <div className="flex flex-col gap-2"><Label htmlFor={`role-${position.id}`}>Rol</Label><select id={`role-${position.id}`} className="h-10 rounded-md border border-input bg-background px-3 text-foreground" value={role} onChange={event => setRole(event.target.value as Position['role'])}>{position.market === 'BOND' ? <option value="bono">Bono</option> : <><option value="satelite">Satélite</option><option value="nucleo">Núcleo</option></>}</select></div>
         <div className="flex flex-col gap-2"><Label htmlFor={`theme-${position.id}`}>Tema</Label><Input id={`theme-${position.id}`} value={theme} onChange={event => setTheme(event.target.value)} maxLength={200} /></div>
         <div className="flex flex-col gap-2"><Label htmlFor={`sold-${position.id}`}>Unidades vendidas anteriormente</Label><Input id={`sold-${position.id}`} type="number" min="0" step="1" value={unitsSold} onChange={event => setUnitsSold(event.target.value)} aria-invalid={!validUnits} /></div>
         <fieldset className="flex flex-wrap gap-4"><legend className="text-sm font-medium">Escalones ejecutados</legend>{[1, 2, 3, 4].map(step => <label key={step} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stepsDone.includes(step)} onChange={event => setStepsDone(event.target.checked ? [...stepsDone, step] : stepsDone.filter(item => item !== step))} />{step}</label>)}</fieldset>

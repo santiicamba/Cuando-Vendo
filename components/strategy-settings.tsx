@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { StrategyParameters } from '@/components/strategy-parameters'
 import { getStrategyConfig, STRATEGY_KEY } from '@/lib/strategy-config'
 import { SALES_KEY, isValidSale, replaySales } from '@/lib/sales'
+import { getNotificationPermission, requestNotificationPermission } from '@/lib/alerts'
 import type { Position } from '@/lib/types'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 
@@ -15,10 +16,12 @@ const isAppKey = (key: string) => key.startsWith('cedear-') || key === 'welcomeS
 
 export function StrategySettings() {
   const [lastBackup, setLastBackup] = useState<string | null>(null)
+  const [permission, setPermission] = useState<ReturnType<typeof getNotificationPermission>>('default')
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setLastBackup(localStorage.getItem(BACKUP_KEY))
+    setPermission(getNotificationPermission())
   }, [])
 
   const backupTime = lastBackup ? Date.parse(lastBackup) : NaN
@@ -60,7 +63,7 @@ export function StrategySettings() {
       const entries = Object.entries(parsed.data)
       if (!entries.length || entries.some(([key, value]) => !isAppKey(key) || typeof value !== 'string')) throw new Error('El respaldo contiene datos inválidos.')
       const data = Object.fromEntries(entries) as Record<string, string>
-      for (const key of ['cedear-positions', 'cedear-market-data', 'cedear-alerts', 'cedear-alerts-triggered', STRATEGY_KEY, SALES_KEY]) {
+      for (const key of ['cedear-positions', 'cedear-market-data', 'cedear-alerts', 'cedear-alerts-triggered', 'cedear-strategy-alerts-triggered', STRATEGY_KEY, SALES_KEY]) {
         if (key in data) JSON.parse(data[key])
       }
       if ('cedear-positions' in data && !Array.isArray(JSON.parse(data['cedear-positions']))) throw new Error('Las posiciones del respaldo no son válidas.')
@@ -107,6 +110,7 @@ export function StrategySettings() {
           <DialogTitle>Ajustes de estrategia</DialogTitle>
           <DialogDescription>Configurá tus parámetros y administrá el respaldo de tus datos.</DialogDescription>
         </DialogHeader>
+        <div className="flex flex-col gap-2"><h3 className="font-semibold">Notificaciones</h3><p className="text-sm text-muted-foreground">Las notificaciones del navegador solo se comprueban mientras la app está abierta; no suenan con la app cerrada. Las alertas también aparecen en Acciones pendientes.</p><Button variant="outline" onClick={async () => { const next = await requestNotificationPermission(); setPermission(next); if (next === 'granted') window.dispatchEvent(new Event('cedear-notification-permission')) }} disabled={permission === 'granted' || permission === 'unsupported'}>{permission === 'granted' ? 'Notificaciones activadas' : permission === 'denied' ? 'Permiso bloqueado en el navegador' : permission === 'unsupported' ? 'No disponibles en este navegador' : 'Activar notificaciones'}</Button></div>
         <StrategyParameters />
         <div className="flex flex-col gap-4 border-t border-border pt-4">
           <h3 className="font-semibold">Respaldo</h3>

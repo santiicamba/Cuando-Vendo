@@ -140,11 +140,18 @@ interface PositionSnapshot {
  * Key fix: track `positionChanged` per-position so triggered state is
  * always persisted correctly even when only some positions change.
  */
-export function checkAndFireAlerts(positions: PositionSnapshot[]): void {
+export function checkAndFireAlerts(positions: PositionSnapshot[], actions: { key: string; text: string; notify: boolean }[] = []): void {
   // Bail early if permission not granted
   if (typeof window === 'undefined') return
   if (!('Notification' in window)) return
   if (Notification.permission !== 'granted') return
+
+  const strategyKey = 'cedear-strategy-alerts-triggered'
+  let previous: string[] = []
+  try { const stored = JSON.parse(localStorage.getItem(strategyKey) ?? '[]'); if (Array.isArray(stored)) previous = stored } catch { /* Ignore malformed state. */ }
+  const active = actions.filter(action => action.notify)
+  for (const action of active) if (!previous.includes(action.key)) fireNotification('Alerta de cartera', action.text)
+  localStorage.setItem(strategyKey, JSON.stringify(active.map(action => action.key)))
 
   const alerts = getAlerts()
   const triggered = getTriggeredMap()

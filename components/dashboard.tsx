@@ -37,7 +37,8 @@ import {
   updateLastPricesTimestamp,
   savePositions,
 } from '@/lib/store'
-// Alert and notification features removed
+import { checkAndFireAlerts } from '@/lib/alerts'
+import { getPendingActions } from '@/lib/pending-actions'
 
 export function Dashboard() {
   const [positions, setPositions] = useState<Position[]>([])
@@ -102,7 +103,7 @@ export function Dashboard() {
    * Fetch current price + previousClose for every position in parallel.
    */
   const refreshAllPrices = useCallback(async (silent = false) => {
-    const current = getPositions()
+    const current = getPositions().filter(position => position.market !== 'BOND')
     if (current.length === 0) return
 
     if (!navigator.onLine) {
@@ -239,6 +240,7 @@ export function Dashboard() {
       description: `${data.ticker} agregado a tu portfolio`,
     })
     // Fetch price for just the new position silently
+    if (data.market === 'BOND') return
     fetch(stockUrl(data.ticker, data.market, data.yahooSymbol))
       .then(r => r.json())
       .then(d => {
@@ -342,7 +344,7 @@ export function Dashboard() {
     if (!Number.isFinite(price) || price <= 0) return
     const position = getPositions().find(item => item.id === positionId)
     if (!position) return
-    const priced = { ...position, currentStockPriceUSD: price, currentPrice: { value: price, currency: 'USD' as const }, priceUpdatedAt: new Date().toISOString(), previousCloseUSD: null, priceFetchError: false }
+    const priced = { ...position, currentStockPriceUSD: price, currentPrice: { value: price, currency: position.market === 'BOND' ? 'ARS' as const : 'USD' as const }, priceUpdatedAt: new Date().toISOString(), previousCloseUSD: null, priceFetchError: false }
     const updated = updatePosition(positionId, {
       currentStockPriceUSD: price,
       currentPrice: priced.currentPrice,
@@ -387,6 +389,19 @@ export function Dashboard() {
   )
 
   const portfolioSummary = calculatePortfolioSummary(calculatedPositions)
+
+  useEffect(() => {
+    if (isLoading) return
+    const check = () => {
+      const current = getPositions().map(p => calculatePosition(p, getMarketData().cclRate))
+      const valid = current.filter(p => p.market !== 'MERVAL' && p.purchasePriceUSD > 0 && p.currentPriceUSD > 0)
+      checkAndFireAlerts(valid, getPendingActions(current, getSales(), getStrategyConfig(), getMarketData().cclRate))
+    }
+    check()
+    window.addEventListener('cedear-notification-permission', check)
+    const timer = window.setInterval(check, 60_000)
+    return () => { window.removeEventListener('cedear-notification-permission', check); window.clearInterval(timer) }
+  }, [positions, sales, marketData, strategyConfig, isLoading])
 
   if (isLoading) {
     return (
@@ -452,6 +467,7 @@ export function Dashboard() {
                     config={strategyConfig}
                     portfolioValue={portfolioSummary.totalCurrentValue}
                     onUpdateStrategy={handleUpdateStrategy}
+                    onUpdateThesis={(id, thesis) => { if (updatePosition(id, { thesis })) setPositions(getPositions()) }}
                     onDelete={handleDeletePosition}
                     onRatioUpdate={handleRatioUpdate}
                     onConfirmRatio={handleConfirmRatio}

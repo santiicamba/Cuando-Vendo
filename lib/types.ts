@@ -10,8 +10,16 @@ export interface Purchase {
   stockPriceUSD: number
 }
 
+export interface InvestmentThesis {
+  reason: string
+  wrongIf: string
+  invalidationUSD: number | null
+  reviewDate: string
+}
+
 // Position with multiple purchases
 export interface Position {
+  thesis?: InvestmentThesis
   id: string
   ticker: string
   name: string
@@ -104,7 +112,21 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
   let dailyChangePercent: number | null
   let dailyChangeARS: number | null
 
-  if (isMerval) {
+  if (position.market === 'BOND') {
+    theoreticalPrice = currentPrice / 100
+    currentValue = theoreticalPrice * totalQuantity
+    profitLoss = currentValue - totalInvested
+    priceDifference = theoreticalPrice - avgPurchasePriceARS
+    returnARS = avgPurchasePriceARS > 0 ? (theoreticalPrice / avgPurchasePriceARS - 1) * 100 : 0
+    purchasePriceUSD = totalQuantity > 0 ? ledger.costUSD / totalQuantity : 0
+    currentPriceUSD = cclRate > 0 ? theoreticalPrice / cclRate : 0
+    returnUSD = purchasePriceUSD > 0 && currentPriceUSD > 0 ? (currentPriceUSD / purchasePriceUSD - 1) * 100 : 0
+    const effectiveCCL = purchasePriceUSD > 0 ? avgPurchasePriceARS / purchasePriceUSD : 0
+    cclEffect = effectiveCCL > 0 ? (cclRate / effectiveCCL - 1) * 100 : 0
+    dailyChangeUSD = null
+    dailyChangePercent = null
+    dailyChangeARS = null
+  } else if (isMerval) {
     // For Merval: prices are in ARS, no USD conversion, no CCL, no ratio
     theoreticalPrice = currentPrice  // price stored directly in ARS
     currentValue = theoreticalPrice * totalQuantity
@@ -230,18 +252,20 @@ export function calculatePortfolioSummary(positions: CalculatedPosition[]): Port
   }
   
   const totalInvested = positions.reduce((sum, p) => sum + p.totalInvested, 0)
-  const totalCurrentValue = positions.reduce((sum, p) => sum + p.currentValue, 0)
+  const pricedPositions = positions.filter(p => p.market !== 'BOND' || (p.currentPrice?.value ?? 0) > 0)
+  const pricedInvested = pricedPositions.reduce((sum, p) => sum + p.totalInvested, 0)
+  const totalCurrentValue = pricedPositions.reduce((sum, p) => sum + p.currentValue, 0)
   
   // Check if any position is a CEDEAR (not MERVAL)
   const hasCedears = positions.some(p => p.market !== "MERVAL")
   
   // Only consider non-Merval positions for USD return and CCL effect
-  const cedearPositions = positions.filter(p => p.market !== "MERVAL")
+  const cedearPositions = pricedPositions.filter(p => p.market !== "MERVAL")
   const positionsWithUsdCost = cedearPositions.filter(p => p.purchasePriceUSD > 0 && p.totalQuantity > 0)
   const cedearInvested = positionsWithUsdCost.reduce((sum, p) => sum + p.totalInvested, 0)
   
-  const overallReturnARS = totalInvested > 0 
-    ? positions.reduce((sum, p) => sum + p.returnARS * p.totalInvested, 0) / totalInvested 
+  const overallReturnARS = pricedInvested > 0
+    ? pricedPositions.reduce((sum, p) => sum + p.returnARS * p.totalInvested, 0) / pricedInvested
     : 0
   
   const totalUsdCost = positionsWithUsdCost.reduce((sum, p) => sum + p.purchasePriceUSD * p.totalQuantity, 0)
@@ -262,7 +286,7 @@ export function calculatePortfolioSummary(positions: CalculatedPosition[]): Port
     ? positionsWithDaily.reduce((sum, p) => sum + (p.dailyChangePercent ?? 0) * p.totalInvested, 0) / dailyInvested
     : null
 
-  const sorted = [...positions].sort((a, b) => b.returnARS - a.returnARS)
+  const sorted = [...pricedPositions].sort((a, b) => b.returnARS - a.returnARS)
   const bestPerformer = sorted[0] || null
   const worstPerformer = sorted[sorted.length - 1] || null
   

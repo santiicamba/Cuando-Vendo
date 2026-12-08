@@ -1,32 +1,14 @@
 'use client'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { getStrategyStatus, calculateSale } from '@/lib/strategy'
-import { isTransferOverdue, type Sale } from '@/lib/sales'
+import { getPendingActions } from '@/lib/pending-actions'
+import type { Sale } from '@/lib/sales'
 import type { StrategyConfig } from '@/lib/strategy-config'
-import { formatUSD, type CalculatedPosition } from '@/lib/types'
-
-export function excessUnits(position: CalculatedPosition, total: number, limit: number): number {
-  if (!(total > 0) || !(position.theoreticalPrice > 0) || position.currentValue / total * 100 <= limit) return 0
-  if (limit >= 100) return 0
-  return Math.min(position.totalQuantity, Math.max(0, Math.ceil((position.currentValue - total * limit / 100) / (position.theoreticalPrice * (1 - limit / 100)) - 1e-10)))
-}
+import type { CalculatedPosition } from '@/lib/types'
 
 export function PendingActions({ positions, sales, config, ccl }: { positions: CalculatedPosition[]; sales: Sale[]; config: StrategyConfig; ccl: number }) {
-  const total = positions.reduce((sum, p) => sum + p.currentValue, 0)
-  const actions: { priority: number; key: string; text: string }[] = []
-  positions.forEach(p => {
-    const status = getStrategyStatus(p, config)
-    const estimate = calculateSale(p, status, ccl)
-    if (status.kind === 'trailing') actions.push({ priority: 0, key: `${p.id}-trailing`, text: `${p.ticker}: VENDER TODO por trailing (${p.totalQuantity} unidades).` })
-    else if (status.kind === 'stop') actions.push({ priority: 1, key: `${p.id}-stop`, text: `${p.ticker}: stop activado; vender ${p.totalQuantity} unidades.` })
-    else if (status.kind === 'step' || status.kind === 'overdue') actions.push({ priority: 2, key: `${p.id}-step`, text: `${p.ticker}: vender escalón ${status.step}${estimate?.units ? ` · ${estimate.units} unidades` : ' · cantidad a revisar'}.` })
-    const excess = excessUnits(p, total, config.positionLimit)
-    if (excess) actions.push({ priority: 3, key: `${p.id}-weight`, text: `${p.ticker}: tope superado; vender ${excess} unidades para bajar al ${config.positionLimit}% o menos.` })
-  })
-  sales.filter(s => s.gainUSD > 0 && !s.transferred).forEach(s => actions.push({ priority: isTransferOverdue(s, config.transferDays) ? 3 : 4, key: s.id, text: `${s.ticker}: transferir ${formatUSD(s.gainUSD)} al núcleo${isTransferOverdue(s, config.transferDays) ? ' · vencida' : ''}.` }))
-  actions.sort((a,b) => a.priority - b.priority)
-  return <Card><CardHeader className="pb-3"><CardTitle>Acciones pendientes</CardTitle></CardHeader><CardContent>{actions.length ? <ul className="flex flex-col gap-2">{actions.map(a => <li key={a.key} className={a.priority <= 1 || a.text.includes('vencida') ? 'text-sm text-loss' : 'text-sm text-foreground'}>{a.text}</li>)}</ul> : <p className="text-sm text-muted-foreground">Nada para hacer hoy</p>}<p className="mt-3 text-sm text-muted-foreground">Revisá las cotizaciones y los cálculos antes de operar. El tope supone que el dinero vendido sale de la cartera medida; si vendés toda la cartera, su peso deja de estar definido.</p></CardContent></Card>
+  const actions = getPendingActions(positions, sales, config, ccl)
+  return <Card><CardHeader className="pb-3"><CardTitle>Acciones pendientes ({actions.length})</CardTitle></CardHeader><CardContent>{actions.length ? <ul className="flex flex-col gap-2">{actions.map(a => <li key={a.key} className={a.priority <= 1 || a.text.includes('vencida') ? 'text-sm text-loss' : 'text-sm text-foreground'}>{a.text}</li>)}</ul> : <p className="text-sm text-muted-foreground">Nada para hacer hoy</p>}<p className="mt-3 text-sm text-muted-foreground">Revisá las cotizaciones y los cálculos antes de operar. El tope supone que el dinero vendido sale de la cartera medida; si vendés toda la cartera, su peso deja de estar definido.</p></CardContent></Card>
 }
 
 export function PortfolioControl({ positions, config }: { positions: CalculatedPosition[]; config: StrategyConfig }) {
