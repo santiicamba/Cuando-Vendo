@@ -114,6 +114,7 @@ export function addPosition(data: {
   ratio: number
   ratioOverridden: boolean
   market: string
+  yahooSymbol?: string
   purchase: Omit<Purchase, 'id'>
 }): Position {
   const positions = getPositions()
@@ -145,6 +146,7 @@ export function addPosition(data: {
     ratio: data.ratio,
     ratioOverridden: data.ratioOverridden,
     market: data.market,
+    yahooSymbol: data.yahooSymbol,
     purchases: [{
       ...data.purchase,
       id: crypto.randomUUID(),

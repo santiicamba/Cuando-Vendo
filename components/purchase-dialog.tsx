@@ -22,6 +22,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { Purchase } from '@/lib/types'
+import { stockUrl } from '@/lib/stock-url'
 import { cn } from '@/lib/utils'
 
 interface PurchaseDialogProps {
@@ -30,6 +31,7 @@ interface PurchaseDialogProps {
   ticker: string
   ratio: number
   market: string
+  yahooSymbol?: string
   purchase?: Purchase | null
   onSave: (data: Omit<Purchase, 'id'>) => void
   mode: 'create' | 'edit'
@@ -37,7 +39,7 @@ interface PurchaseDialogProps {
 
 type FetchStatus = 'idle' | 'loading' | 'success' | 'error'
 
-export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purchase, onSave, mode }: PurchaseDialogProps) {
+export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, yahooSymbol, purchase, onSave, mode }: PurchaseDialogProps) {
   const isMerval = market === 'MERVAL'
   const [purchaseDate, setPurchaseDate] = useState<Date | undefined>(undefined)
   const [priceARS, setPriceARS] = useState('')
@@ -49,7 +51,7 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
   const fetchStockPrice = useCallback(async () => {
     setPriceFetchStatus('loading')
     try {
-      const response = await fetch(`/api/stock/${encodeURIComponent(ticker)}`)
+      const response = await fetch(stockUrl(ticker, market, yahooSymbol))
       const data = await response.json()
       
       if (data.success && data.price) {
@@ -63,7 +65,7 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, purc
       console.error(`Error fetching price for ${ticker}:`, error)
       setPriceFetchStatus('error')
     }
-  }, [ticker])
+  }, [ticker, market, yahooSymbol])
 
   useEffect(() => {
     if (open) {

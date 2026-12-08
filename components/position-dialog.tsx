@@ -16,7 +16,8 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { CEDEARCombobox } from '@/components/cedear-combobox'
 import { Purchase } from '@/lib/types'
-import { CEDEARS, type CEDEAR } from '@/lib/cedears'
+import { type CEDEAR } from '@/lib/cedears'
+import { stockUrl } from '@/lib/stock-url'
 import { cn } from '@/lib/utils'
 
 interface PositionDialogProps {
@@ -28,6 +29,7 @@ interface PositionDialogProps {
     ratio: number
     ratioOverridden: boolean
     market: string
+    yahooSymbol?: string
     purchase: Omit<Purchase, 'id'>
     targetGainUSD: number | null
     stopLossUSD: number | null
@@ -49,10 +51,10 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
   const [targetGainUSD, setTargetGainUSD] = useState('')
   const [stopLossUSD, setStopLossUSD] = useState('')
 
-  const fetchStockPrice = useCallback(async (ticker: string) => {
+  const fetchStockPrice = useCallback(async (asset: CEDEAR) => {
     setPriceFetchStatus('loading')
     try {
-      const response = await fetch(`/api/stock/${encodeURIComponent(ticker)}`)
+      const response = await fetch(stockUrl(asset.ticker, asset.market, asset.yahooSymbol))
       const data = await response.json()
       if (data.success && data.price) {
         setStockPriceUSD(data.price.toFixed(2))
@@ -62,7 +64,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
         throw new Error(data.error || 'Failed to fetch price')
       }
     } catch (error) {
-      console.error(`Error fetching price for ${ticker}:`, error)
+      console.error(`Error fetching price for ${asset.ticker}:`, error)
       setPriceFetchStatus('error')
     }
   }, [])
@@ -91,7 +93,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
       if (!useCustomRatio) setCustomRatio(cedear.ratio.toString())
       // Only auto-fetch price for non-Merval tickers
       if (cedear.market !== 'MERVAL') {
-        fetchStockPrice(cedear.ticker)
+        fetchStockPrice(cedear)
       } else {
         setStockPriceUSD('')
         setPriceFetchStatus('idle')
@@ -108,9 +110,10 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
       onSave({
         ticker: selectedCedear.ticker,
         name: selectedCedear.name,
-        ratio: 1,
+        ratio: selectedCedear.ratio,
         ratioOverridden: false,
         market: selectedCedear.market,
+        yahooSymbol: selectedCedear.yahooSymbol,
         purchase: {
           date: purchaseDate.toISOString(),
           quantity: parseFloat(quantity),
@@ -147,6 +150,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
       ratio: effectiveRatio,
       ratioOverridden: useCustomRatio,
       market: selectedCedear.market,
+      yahooSymbol: selectedCedear.yahooSymbol,
       purchase: {
         date: purchaseDate.toISOString(),
         quantity: parseFloat(quantity),
@@ -215,6 +219,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
             <Label className="text-sm">Activo</Label>
             <CEDEARCombobox
               value={selectedCedear?.ticker || ''}
+              selected={selectedCedear}
               onSelect={handleCedearSelect}
             />
           </div>
@@ -322,7 +327,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
               {selectedCedear && (
                 <button
                   type="button"
-                  onClick={() => fetchStockPrice(selectedCedear.ticker)}
+                  onClick={() => fetchStockPrice(selectedCedear)}
                   disabled={priceFetchStatus === 'loading'}
                   className="flex items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50"
                 >

@@ -11,6 +11,7 @@ import { PositionCard } from '@/components/position-card'
 import { PositionDialog } from '@/components/position-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { WelcomeModal } from '@/components/welcome-modal'
+import { stockUrl } from '@/lib/stock-url'
 import {
   Position,
   Purchase,
@@ -93,7 +94,7 @@ export function Dashboard() {
 
     const results = await Promise.allSettled(
       current.map(async (pos) => {
-        const res = await fetch(`/api/stock/${encodeURIComponent(pos.ticker)}`)
+        const res = await fetch(stockUrl(pos.ticker, pos.market, pos.yahooSymbol))
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const data = await res.json()
         if (!data.success) throw new Error(data.error)
@@ -102,7 +103,9 @@ export function Dashboard() {
     )
 
     let anySuccess = false
-    const updated = current.map((pos, i) => {
+    const updated = getPositions().map((pos) => {
+      const i = current.findIndex(item => item.id === pos.id)
+      if (i === -1 || pos.priceUpdatedAt !== current[i].priceUpdatedAt) return pos
       const result = results[i]
       if (result.status === 'fulfilled') {
         anySuccess = true
@@ -196,6 +199,7 @@ export function Dashboard() {
     ratio: number
     ratioOverridden: boolean
     market: string
+    yahooSymbol?: string
     purchase: Omit<Purchase, 'id'>
     targetGainUSD: number | null
     stopLossUSD: number | null
@@ -213,9 +217,11 @@ export function Dashboard() {
       description: `${data.ticker} agregado a tu portfolio`,
     })
     // Fetch price for just the new position silently
-    fetch(`/api/stock/${encodeURIComponent(data.ticker)}`)
+    fetch(stockUrl(data.ticker, data.market, data.yahooSymbol))
       .then(r => r.json())
       .then(d => {
+        const latest = getPositions().find(position => position.id === newPosition.id)
+        if (!latest || latest.priceUpdatedAt !== newPosition.priceUpdatedAt) return
         if (d.success) {
           const upd = updatePosition(newPosition.id, {
             currentStockPriceUSD: d.price,
@@ -225,9 +231,18 @@ export function Dashboard() {
             priceFetchError: false,
           })
           if (upd) setPositions(getPositions())
+        } else {
+          updatePosition(newPosition.id, { priceFetchError: true })
+          setPositions(getPositions())
         }
       })
-      .catch(() => {/* silent */})
+      .catch(() => {
+        const latest = getPositions().find(position => position.id === newPosition.id)
+        if (latest && latest.priceUpdatedAt === newPosition.priceUpdatedAt) {
+          updatePosition(newPosition.id, { priceFetchError: true })
+          setPositions(getPositions())
+        }
+      })
   }, [])
 
   const handleAddPurchase = useCallback((positionId: string, purchase: Omit<Purchase, 'id'>) => {
@@ -291,6 +306,22 @@ export function Dashboard() {
       })
     }
   }, [positions])
+
+  const handleConfirmRatio = useCallback((positionId: string, ratio: number, overridden: boolean) => {
+    if (updatePosition(positionId, { ratio, ratioOverridden: overridden })) setPositions(getPositions())
+  }, [])
+
+  const handleManualPrice = useCallback((positionId: string, price: number) => {
+    if (!Number.isFinite(price) || price <= 0) return
+    const updated = updatePosition(positionId, {
+      currentStockPriceUSD: price,
+      currentPrice: { value: price, currency: 'USD' },
+      priceUpdatedAt: new Date().toISOString(),
+      previousCloseUSD: null,
+      priceFetchError: false,
+    })
+    if (updated) setPositions(getPositions())
+  }, [])
 
   const handleUpdateTargets = useCallback((positionId: string, targetGainUSD: number | null, stopLossUSD: number | null) => {
     const updated = updatePosition(positionId, { targetGainUSD, stopLossUSD })
@@ -373,6 +404,8 @@ export function Dashboard() {
                     cclRate={marketData.cclRate}
                     onDelete={handleDeletePosition}
                     onRatioUpdate={handleRatioUpdate}
+                    onConfirmRatio={handleConfirmRatio}
+                    onManualPrice={handleManualPrice}
                     onAddPurchase={handleAddPurchase}
                     onEditPurchase={handleEditPurchase}
                     onDeletePurchase={handleDeletePurchase}

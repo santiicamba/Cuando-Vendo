@@ -16,6 +16,7 @@ export interface Position {
   ratio: number
   ratioOverridden: boolean
   market: string
+  yahooSymbol?: string
   purchases: Purchase[]
   // Live market data (updated by refresh)
   currentStockPriceUSD: number

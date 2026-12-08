@@ -46,12 +46,15 @@ import { RatioCorrectionModal } from '@/components/ratio-correction-modal'
 import { PurchaseDialog } from '@/components/purchase-dialog'
 import { CalculatedPosition, Purchase, formatARS, formatUSD, formatPercent } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { CEDEARS } from '@/lib/cedears'
 
 interface PositionCardProps {
   position: CalculatedPosition
   cclRate: number
   onDelete: (id: string) => void
   onRatioUpdate: (positionId: string, newRatio: number) => void
+  onConfirmRatio: (positionId: string, ratio: number, overridden: boolean) => void
+  onManualPrice: (positionId: string, price: number) => void
   onAddPurchase: (positionId: string, purchase: Omit<Purchase, 'id'>) => void
   onEditPurchase: (positionId: string, purchaseId: string, purchase: Omit<Purchase, 'id'>) => void
   onDeletePurchase: (positionId: string, purchaseId: string) => void
@@ -63,6 +66,8 @@ export function PositionCard({
   cclRate,
   onDelete,
   onRatioUpdate,
+  onConfirmRatio,
+  onManualPrice,
   onAddPurchase,
   onEditPurchase,
   onDeletePurchase,
@@ -77,9 +82,12 @@ export function PositionCard({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [targetGainInput, setTargetGainInput] = useState('')
   const [stopLossInput, setStopLossInput] = useState('')
+  const [manualPrice, setManualPrice] = useState('')
 
   const isPositiveARS = position.returnARS >= 0
   const isMerval = position.market === 'MERVAL'
+  const catalogRatio = CEDEARS.find(asset => asset.ticker.toUpperCase() === position.ticker.toUpperCase())?.ratio
+  const showRatioWarning = !isMerval && !position.ratioOverridden && catalogRatio !== undefined && catalogRatio !== position.ratio
   const priceTime = position.priceUpdatedAt ? Date.parse(position.priceUpdatedAt) : NaN
   const isPriceStale = position.priceFetchError || !Number.isFinite(priceTime) || Date.now() - priceTime > 24 * 60 * 60 * 1000
 
@@ -245,6 +253,24 @@ export function PositionCard({
         </CardHeader>
 
         <CardContent className="space-y-4 pt-4">
+          {showRatioWarning && (
+            <div role="status" className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p>Tu posición usa ratio {position.ratio}, la lista indica {catalogRatio}. Verificalo en tu broker.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => onConfirmRatio(position.id, catalogRatio, false)}>Usar {catalogRatio}</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => onConfirmRatio(position.id, position.ratio, true)}>Mantener {position.ratio}</Button>
+              </div>
+            </div>
+          )}
+          {position.priceFetchError && !isMerval && (
+            <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+              <Label htmlFor={`manual-price-${position.id}`}>Precio manual de la acción (USD)</Label>
+              <div className="flex gap-2">
+                <Input id={`manual-price-${position.id}`} type="number" min="0.01" step="any" value={manualPrice} onChange={e => setManualPrice(e.target.value)} />
+                <Button type="button" size="sm" disabled={!Number.isFinite(Number(manualPrice)) || Number(manualPrice) <= 0} onClick={() => { onManualPrice(position.id, Number(manualPrice)); setManualPrice('') }}>Guardar</Button>
+              </div>
+            </div>
+          )}
           {/* Return Metrics */}
           <div className="space-y-2">
             {/* Return in USD — hidden for Merval */}
@@ -724,6 +750,7 @@ export function PositionCard({
         ticker={position.ticker}
         ratio={position.ratio}
         market={position.market}
+        yahooSymbol={position.yahooSymbol}
         purchase={editingPurchase}
         onSave={handleSavePurchase}
         mode={editingPurchase ? 'edit' : 'create'}

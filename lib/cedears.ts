@@ -3,6 +3,8 @@ export interface CEDEAR {
   name: string
   ratio: number
   market: string
+  yahooSymbol?: string
+  kind?: 'stock' | 'etf' | 'leveraged' | 'local'
 }
 
 export const CEDEARS: CEDEAR[] = [

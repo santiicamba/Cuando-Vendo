@@ -1,26 +1,27 @@
 import { NextResponse } from 'next/server'
-
-// Known MERVAL tickers that require .BA suffix for Yahoo Finance
-const MERVAL_TICKERS = new Set([
-  'GGAL', 'YPFD', 'BMA', 'BBAR', 'SUPV', 'CRES', 'ALUA', 'TXAR', 'PAMP',
-  'TGSU2', 'TGNO4', 'CGPA2', 'COME', 'MIRG', 'MOLI', 'LOMA', 'HARG', 'BYMA',
-  'CEPU', 'EDN', 'TECO2', 'VALO', 'ECOG'
-])
+import { CEDEARS } from '@/lib/cedears'
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ ticker: string }> }
 ) {
-  const { ticker } = await params
+  const { ticker: rawTicker } = await params
+  const ticker = rawTicker.trim().toUpperCase().replace(/\.BA$/, '')
   const { searchParams } = new URL(request.url)
   const period1 = searchParams.get('period1')
   const period2 = searchParams.get('period2')
-  
+  const asset = CEDEARS.find(item => item.ticker.toUpperCase() === ticker)
+  const manualSymbol = searchParams.get('yahooSymbol')?.trim().toUpperCase()
+  const manualMarket = searchParams.get('market')
+
+  if (!/^[A-Z0-9^][A-Z0-9.\-=^]{0,29}$/.test(ticker) ||
+      (manualSymbol && !/^[A-Z0-9^][A-Z0-9.\-=^]{0,29}$/.test(manualSymbol))) {
+    return NextResponse.json({ success: false, ticker, error: 'Símbolo inválido' }, { status: 400 })
+  }
+
   try {
-    // Build Yahoo Finance ticker: append .BA for MERVAL stocks
-    const yahooTicker = MERVAL_TICKERS.has(ticker.toUpperCase())
-      ? `${ticker}.BA`
-      : ticker
+    const yahooTicker = asset?.yahooSymbol || (!asset && manualSymbol) ||
+      ((asset?.market === 'MERVAL' || (!asset && manualMarket === 'MERVAL')) ? `${ticker}.BA` : ticker)
 
     // Build URL with optional historical range
     let url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}`
@@ -86,7 +87,7 @@ export async function GET(
   } catch (error) {
     console.error(`Error fetching stock price for ${ticker}:`, error)
     return NextResponse.json(
-      { success: false, error: `Failed to fetch price for ${ticker}` },
+      { success: false, ticker, error: `Failed to fetch price for ${ticker}` },
       { status: 500 }
     )
   }
