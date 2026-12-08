@@ -68,6 +68,7 @@ export interface CalculatedPosition extends Position {
 export function calculatePosition(position: Position, cclRate: number): CalculatedPosition {
   const purchases = position.purchases
   const isMerval = position.market === "MERVAL"
+  const currentPrice = position.currentPrice?.value ?? position.currentStockPriceUSD
   
   // Calculate totals and weighted averages
   const totalQuantity = purchases.reduce((sum, p) => sum + p.quantity, 0)
@@ -78,7 +79,7 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
     ? totalInvested / totalQuantity 
     : 0
   const avgCclAtPurchase = totalQuantity > 0 
-    ? purchases.reduce((sum, p) => sum + p.quantity * p.cclAtPurchase, 0) / totalQuantity 
+    ? purchases.reduce((sum, p) => sum + p.quantity * (p.cclAtPurchase || 0), 0) / totalQuantity
     : 0
   const avgStockPriceUSD = totalQuantity > 0 
     ? purchases.reduce((sum, p) => sum + p.quantity * p.stockPriceUSD, 0) / totalQuantity 
@@ -99,7 +100,7 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
 
   if (isMerval) {
     // For Merval: prices are in ARS, no USD conversion, no CCL, no ratio
-    theoreticalPrice = position.currentStockPriceUSD  // price stored directly in ARS
+    theoreticalPrice = currentPrice  // price stored directly in ARS
     currentValue = theoreticalPrice * totalQuantity
     profitLoss = currentValue - totalInvested
     priceDifference = theoreticalPrice - avgPurchasePriceARS
@@ -110,7 +111,7 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
     currentPriceUSD = 0
     dailyChangeUSD = null
     if (position.previousCloseUSD !== null && position.previousCloseUSD > 0) {
-      const priceChangeARS = position.currentStockPriceUSD - position.previousCloseUSD
+      const priceChangeARS = currentPrice - position.previousCloseUSD
       dailyChangePercent = (priceChangeARS / position.previousCloseUSD) * 100
       dailyChangeARS = priceChangeARS * totalQuantity
     } else {
@@ -120,7 +121,7 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
   } else {
     // For non-Merval (CEDEARs): existing logic
     // Theoretical Price (ARS) = (Current stock price in USD / Ratio) × CCL rate
-    theoreticalPrice = (position.currentStockPriceUSD / position.ratio) * cclRate
+    theoreticalPrice = (currentPrice / position.ratio) * cclRate
     
     // Current value ARS
     currentValue = theoreticalPrice * totalQuantity
@@ -140,7 +141,7 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
     purchasePriceUSD = totalQuantity > 0 && purchases.every(p => p.cclAtPurchase > 0)
       ? purchases.reduce((sum, p) => sum + p.quantity * p.priceARS / p.cclAtPurchase, 0) / totalQuantity
       : 0
-    currentPriceUSD = position.currentStockPriceUSD / position.ratio
+    currentPriceUSD = currentPrice / position.ratio
     returnUSD = purchasePriceUSD > 0 
       ? ((currentPriceUSD / purchasePriceUSD) - 1) * 100 
       : 0
@@ -157,7 +158,7 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
     dailyChangeARS = null
 
     if (position.previousCloseUSD !== null) {
-      dailyChangeUSD = position.currentStockPriceUSD - position.previousCloseUSD
+      dailyChangeUSD = currentPrice - position.previousCloseUSD
       dailyChangePercent = (dailyChangeUSD / position.previousCloseUSD) * 100
       dailyChangeARS = (dailyChangeUSD / position.ratio) * cclRate * totalQuantity
     }
@@ -204,6 +205,7 @@ export interface PortfolioSummary {
   dailyChangeARS: number | null
   dailyChangePercent: number | null
   hasCedears: boolean
+  hasUsdReturn: boolean
 }
 
 export function calculatePortfolioSummary(positions: CalculatedPosition[]): PortfolioSummary {
@@ -219,6 +221,7 @@ export function calculatePortfolioSummary(positions: CalculatedPosition[]): Port
       dailyChangeARS: null,
       dailyChangePercent: null,
       hasCedears: false,
+      hasUsdReturn: false,
     }
   }
   
@@ -230,18 +233,20 @@ export function calculatePortfolioSummary(positions: CalculatedPosition[]): Port
   
   // Only consider non-Merval positions for USD return and CCL effect
   const cedearPositions = positions.filter(p => p.market !== "MERVAL")
-  const cedearInvested = cedearPositions.reduce((sum, p) => sum + p.totalInvested, 0)
+  const positionsWithUsdCost = cedearPositions.filter(p => p.purchasePriceUSD > 0 && p.totalQuantity > 0)
+  const cedearInvested = positionsWithUsdCost.reduce((sum, p) => sum + p.totalInvested, 0)
   
   const overallReturnARS = totalInvested > 0 
     ? positions.reduce((sum, p) => sum + p.returnARS * p.totalInvested, 0) / totalInvested 
     : 0
   
-  const overallReturnUSD = cedearInvested > 0
-    ? cedearPositions.reduce((sum, p) => sum + p.returnUSD * p.totalInvested, 0) / cedearInvested
+  const totalUsdCost = positionsWithUsdCost.reduce((sum, p) => sum + p.purchasePriceUSD * p.totalQuantity, 0)
+  const overallReturnUSD = totalUsdCost > 0
+    ? positionsWithUsdCost.reduce((sum, p) => sum + p.returnUSD * p.purchasePriceUSD * p.totalQuantity, 0) / totalUsdCost
     : 0
   
   const overallCclEffect = cedearInvested > 0
-    ? cedearPositions.reduce((sum, p) => sum + p.cclEffect * p.totalInvested, 0) / cedearInvested
+    ? positionsWithUsdCost.reduce((sum, p) => sum + p.cclEffect * p.totalInvested, 0) / cedearInvested
     : 0
 
   const positionsWithDaily = positions.filter(p => p.dailyChangeARS !== null)
@@ -268,6 +273,7 @@ export function calculatePortfolioSummary(positions: CalculatedPosition[]): Port
     dailyChangeARS,
     dailyChangePercent,
     hasCedears,
+    hasUsdReturn: totalUsdCost > 0,
   }
 }
 

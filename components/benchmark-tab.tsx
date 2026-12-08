@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { Position, CalculatedPosition, calculatePosition, formatARS, formatPercent } from '@/lib/types'
+import { Position, CalculatedPosition, calculatePosition, calculatePortfolioSummary, formatARS, formatPercent } from '@/lib/types'
 import { getPositions, getMarketData } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
@@ -93,9 +93,8 @@ export function BenchmarkTab({ onSwitchToHome }: BenchmarkTabProps) {
   const earliestCCL = getEarliestCCL()
 
   // Calculate portfolio returns
-  const portfolioReturnUSD = calculatedPositions.length > 0
-    ? calculatedPositions.reduce((sum, p) => sum + p.returnUSD * p.totalInvested, 0) / calculatedPositions.reduce((sum, p) => sum + p.totalInvested, 0)
-    : 0
+  const portfolioSummary = calculatePortfolioSummary(calculatedPositions)
+  const portfolioReturnUSD = portfolioSummary.overallReturnUSD
   const portfolioReturnARS = calculatedPositions.length > 0
     ? calculatedPositions.reduce((sum, p) => sum + p.returnARS * p.totalInvested, 0) / calculatedPositions.reduce((sum, p) => sum + p.totalInvested, 0)
     : 0
@@ -160,7 +159,7 @@ export function BenchmarkTab({ onSwitchToHome }: BenchmarkTabProps) {
   }, [isLoading, positions.length])
 
   // Best and worst performer
-  const sortedByUSD = [...calculatedPositions].sort((a, b) => b.returnUSD - a.returnUSD)
+  const sortedByUSD = calculatedPositions.filter(p => p.market !== 'MERVAL' && p.purchasePriceUSD > 0).sort((a, b) => b.returnUSD - a.returnUSD)
   const bestPerformer = sortedByUSD[0] || null
   const worstPerformer = sortedByUSD[sortedByUSD.length - 1] || null
 
@@ -240,7 +239,7 @@ export function BenchmarkTab({ onSwitchToHome }: BenchmarkTabProps) {
                   {formatPercent(portfolioReturnARS)} ARS
                 </p>
                 <p className={cn("text-sm", portfolioReturnUSD >= 0 ? "text-success" : "text-loss")}>
-                  {formatPercent(portfolioReturnUSD)} USD
+                  {portfolioSummary.hasUsdReturn ? `${formatPercent(portfolioReturnUSD)} USD` : 'Sin rendimiento USD disponible'}
                 </p>
               </div>
             </div>

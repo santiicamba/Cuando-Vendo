@@ -43,7 +43,6 @@ function migratePosition(legacy: LegacyPosition): Position {
   }
 
   return {
-    ...legacy,
     id: legacy.id,
     ticker: legacy.ticker,
     name: legacy.name,
@@ -102,10 +101,7 @@ export function getPositions(): Position[] {
 
 export function savePositions(positions: Position[]): void {
   if (typeof window === 'undefined') return
-  localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions.map(position => ({
-    ...position,
-    currentPrice: { value: position.currentStockPriceUSD, currency: position.market === 'MERVAL' ? 'ARS' : 'USD' },
-  }))))
+  localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions))
 }
 
 export function addPosition(data: {

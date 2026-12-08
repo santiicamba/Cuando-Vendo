@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Settings } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { StrategyParameters } from '@/components/strategy-parameters'
+import { getStrategyConfig, STRATEGY_KEY } from '@/lib/strategy-config'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 
 const BACKUP_KEY = 'cedear-last-backup'
@@ -31,6 +33,7 @@ export function StrategySettings() {
           if (value !== null) data[key] = value
         }
       }
+      data[STRATEGY_KEY] = JSON.stringify(getStrategyConfig())
       data[BACKUP_KEY] = now
       const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, data }, null, 2)], { type: 'application/json' }))
       const link = document.createElement('a')
@@ -54,7 +57,7 @@ export function StrategySettings() {
       const entries = Object.entries(parsed.data)
       if (!entries.length || entries.some(([key, value]) => !isAppKey(key) || typeof value !== 'string')) throw new Error('El respaldo contiene datos inválidos.')
       const data = Object.fromEntries(entries) as Record<string, string>
-      for (const key of ['cedear-positions', 'cedear-market-data', 'cedear-alerts', 'cedear-alerts-triggered']) {
+      for (const key of ['cedear-positions', 'cedear-market-data', 'cedear-alerts', 'cedear-alerts-triggered', STRATEGY_KEY]) {
         if (key in data) JSON.parse(data[key])
       }
       if ('cedear-positions' in data && !Array.isArray(JSON.parse(data['cedear-positions']))) throw new Error('Las posiciones del respaldo no son válidas.')
@@ -81,19 +84,21 @@ export function StrategySettings() {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" aria-label={backupOverdue ? 'Ajustes de estrategia: respaldo pendiente' : 'Ajustes de estrategia'}>
+        <Button variant="ghost" size="icon" className="relative" aria-label={backupOverdue ? 'Ajustes de estrategia: respaldo pendiente' : 'Ajustes de estrategia'}>
           <Settings className="size-5" />
-          {backupOverdue && <span className="text-sm">Respaldo pendiente</span>}
+          {backupOverdue && <span aria-hidden="true" className="absolute right-1 top-1 size-2 rounded-full bg-loss" />}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Ajustes de estrategia</DialogTitle>
-          <DialogDescription>Guardá y restaurá los datos de esta aplicación en este navegador.</DialogDescription>
+          <DialogDescription>Configurá tus parámetros y administrá el respaldo de tus datos.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4">
+        <StrategyParameters />
+        <div className="flex flex-col gap-4 border-t border-border pt-4">
+          <h3 className="font-semibold">Respaldo</h3>
           <p className="text-sm text-muted-foreground" role={backupOverdue ? 'status' : undefined}>
-            {backupOverdue ? 'Hace más de 30 días que no guardás un respaldo, o todavía no lo hiciste.' : `Último respaldo: ${new Date(lastBackup!).toLocaleDateString('es-AR')}.`}
+            {backupOverdue ? 'Respaldo pendiente: hace más de 30 días que no guardás uno, o todavía no lo hiciste.' : `Último respaldo: ${new Date(lastBackup!).toLocaleDateString('es-AR')}.`}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={exportBackup}>Exportar respaldo</Button>

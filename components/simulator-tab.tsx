@@ -57,12 +57,13 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
       const priceChange = override !== undefined ? override : globalMarketChange
       
       // Simulate new stock price
-      const simulatedStockPrice = pos.currentStockPriceUSD * (1 + priceChange / 100)
+      const simulatedStockPrice = (pos.currentPrice?.value ?? pos.currentStockPriceUSD) * (1 + priceChange / 100)
       
       // Create simulated position
       const simPos: Position = {
         ...pos,
         currentStockPriceUSD: simulatedStockPrice,
+        currentPrice: { value: simulatedStockPrice, currency: pos.market === 'MERVAL' ? 'ARS' : 'USD' },
       }
       
       return calculatePosition(simPos, simulatedCCL)
@@ -250,7 +251,7 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
                   </div>
                   <div className="text-right">
                     <p className={cn("text-sm font-medium", simPos.returnUSD >= 0 ? "text-success" : "text-loss")}>
-                      {formatPercent(simPos.returnUSD)}
+                      {pos.market === 'MERVAL' ? formatPercent(simPos.returnARS) : simPos.purchasePriceUSD > 0 ? formatPercent(simPos.returnUSD) : 'Falta el CCL de compra'}
                     </p>
                     <p className="text-xs text-muted-foreground">{formatARS(simPos.currentValue)}</p>
                   </div>

@@ -86,6 +86,7 @@ export function PositionCard({
 
   const isPositiveARS = position.returnARS >= 0
   const isMerval = position.market === 'MERVAL'
+  const missingPurchaseCCL = !isMerval && position.purchases.some(purchase => !(purchase.cclAtPurchase > 0))
   const catalogRatio = CEDEARS.find(asset => asset.ticker.toUpperCase() === position.ticker.toUpperCase())?.ratio
   const showRatioWarning = !isMerval && !position.ratioOverridden && catalogRatio !== undefined && catalogRatio !== position.ratio
   const priceTime = position.priceUpdatedAt ? Date.parse(position.priceUpdatedAt) : NaN
@@ -99,8 +100,8 @@ export function PositionCard({
   const targetGain = position.targetGainUSD   // e.g. 20 = +20%
   const stopLoss = position.stopLossUSD       // e.g. 10 = -10% threshold (stored as positive)
 
-  const goalReached = targetGain !== null && returnForTarget >= targetGain
-  const lossReached = stopLoss !== null && returnForTarget <= -Math.abs(stopLoss)
+  const goalReached = !missingPurchaseCCL && targetGain !== null && returnForTarget >= targetGain
+  const lossReached = !missingPurchaseCCL && stopLoss !== null && returnForTarget <= -Math.abs(stopLoss)
 
   // Progress toward target (0–100 clamped)
   let progressPct = 0
@@ -110,6 +111,7 @@ export function PositionCard({
 
   const targetStateLabel = (() => {
     if (!hasTarget) return null
+    if (missingPurchaseCCL) return 'Falta el CCL de compra para evaluar el objetivo.'
     if (goalReached) return 'Alcanzaste el objetivo que definiste.'
     if (lossReached) return 'Tu posicion esta por debajo del limite que definiste.'
     if (targetGain !== null) {
@@ -274,7 +276,9 @@ export function PositionCard({
           {/* Return Metrics */}
           <div className="space-y-2">
             {/* Return in USD — hidden for Merval */}
-            {!isMerval && (
+            {missingPurchaseCCL ? (
+              <div className="rounded-lg bg-muted p-3 text-sm text-muted-foreground" role="status">Falta el CCL de compra</div>
+            ) : !isMerval && (
               <div className={cn(
                 "flex items-center justify-between p-3 rounded-lg",
                 position.returnUSD >= 0 ? "bg-success/10" : "bg-loss/10"
@@ -350,7 +354,7 @@ export function PositionCard({
             </div>
 
             {/* CCL Effect — hidden for Merval */}
-            {!isMerval && (
+            {!isMerval && !missingPurchaseCCL && (
               <div className={cn(
                 "flex items-center justify-between p-3 rounded-lg",
                 position.cclEffect >= 0 ? "bg-success/10" : "bg-loss/10"
@@ -416,7 +420,7 @@ export function PositionCard({
               </div>
 
               {/* Progress bar — only when there's a gain target */}
-              {targetGain !== null && targetGain > 0 && !lossReached && (
+              {targetGain !== null && targetGain > 0 && !lossReached && !missingPurchaseCCL && (
                 <div className="space-y-1">
                   <div className="h-2 rounded-full bg-border overflow-hidden">
                     <div
@@ -541,12 +545,12 @@ export function PositionCard({
               {isMerval ? (
                 <>
                   <span className="text-muted-foreground">Precio ARS:</span>
-                  <span className="font-medium text-foreground ml-auto">{formatARS(position.currentStockPriceUSD)}</span>
+                  <span className="font-medium text-foreground ml-auto">{formatARS(position.currentPrice?.value ?? position.currentStockPriceUSD)}</span>
                 </>
               ) : (
                 <>
                   <span className="text-muted-foreground">Stock USD:</span>
-                  <span className="font-medium text-foreground ml-auto">{formatUSD(position.currentStockPriceUSD)}</span>
+                  <span className="font-medium text-foreground ml-auto">{formatUSD(position.currentPrice?.value ?? position.currentStockPriceUSD)}</span>
                 </>
               )}
             </div>
@@ -555,7 +559,7 @@ export function PositionCard({
                 <div className="flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 text-muted-foreground" />
                   <span className="text-muted-foreground">CCL prom.:</span>
-                  <span className="font-medium text-foreground ml-auto">{formatARS(position.avgCclAtPurchase)}</span>
+                  <span className="font-medium text-foreground ml-auto">{missingPurchaseCCL ? '—' : formatARS(position.avgCclAtPurchase)}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 text-muted-foreground" />
