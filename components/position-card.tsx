@@ -45,6 +45,8 @@ import {
 import { RatioCorrectionModal } from '@/components/ratio-correction-modal'
 import { PurchaseDialog } from '@/components/purchase-dialog'
 import { PositionStrategy } from '@/components/position-strategy'
+import { SaleDialog } from '@/components/sale-dialog'
+import { excessUnits } from '@/components/portfolio-control'
 import { hasUsdReturn } from '@/lib/strategy'
 import type { StrategyConfig } from '@/lib/strategy-config'
 import type { Position } from '@/lib/types'
@@ -86,6 +88,7 @@ export function PositionCard({
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [showRatioModal, setShowRatioModal] = useState(false)
   const [showPurchaseDialog, setShowPurchaseDialog] = useState(false)
+  const [showSaleDialog, setShowSaleDialog] = useState(false)
   const [showTargetDialog, setShowTargetDialog] = useState(false)
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null)
   const [deletingPurchaseId, setDeletingPurchaseId] = useState<string | null>(null)
@@ -266,6 +269,9 @@ export function PositionCard({
 
         <CardContent className="space-y-4 pt-4">
           <PositionStrategy position={position} config={config} cclRate={cclRate} portfolioValue={portfolioValue} onUpdate={updates => onUpdateStrategy(position.id, updates)} />
+          {excessUnits(position, portfolioValue, config.positionLimit) > 0 && <p className="text-sm font-medium text-loss" role="status">Sobre el tope: vender {excessUnits(position, portfolioValue, config.positionLimit)} unidades para volver a {config.positionLimit}%</p>}
+          <Button variant="outline" className="w-full" disabled={position.totalQuantity <= 0} onClick={() => setShowSaleDialog(true)}>Registrar venta</Button>
+          {showSaleDialog && <SaleDialog position={position} cclRate={cclRate} open onOpenChange={setShowSaleDialog} />}
           {showRatioWarning && (
             <div role="status" className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <p>Tu posición usa ratio {position.ratio}, la lista indica {catalogRatio}. Verificalo en tu broker.</p>

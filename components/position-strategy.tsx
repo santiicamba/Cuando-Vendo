@@ -42,7 +42,7 @@ export function PositionStrategy({ position, config, cclRate, portfolioValue, on
       {(position.priceFetchError || !position.priceUpdatedAt) && <p className="text-sm text-muted-foreground">Cotización no confirmada: verificá el precio antes de operar.</p>}
       <Button variant="outline" size="sm" onClick={() => setSelling(true)}>Cuánto vendo hoy</Button>
     </div>
-    <Dialog open={editing} onOpenChange={setEditing}><DialogContent><DialogHeader><DialogTitle>Editar estrategia · {position.ticker}</DialogTitle><DialogDescription>Registrá ventas y escalones anteriores sin modificar las compras.</DialogDescription></DialogHeader>
+    <Dialog open={editing} onOpenChange={setEditing}><DialogContent><DialogHeader><DialogTitle>Editar estrategia · {position.ticker}</DialogTitle><DialogDescription>Registrá ventas y escalones anteriores sin modificar las compras. Las ventas registradas en el historial no pueden quitarse desde aquí.</DialogDescription></DialogHeader>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2"><Label htmlFor={`role-${position.id}`}>Rol</Label><select id={`role-${position.id}`} className="h-10 rounded-md border border-input bg-background px-3 text-foreground" value={role} onChange={event => setRole(event.target.value as Position['role'])}><option value="satelite">Satélite</option><option value="nucleo">Núcleo</option><option value="bono">Bono</option></select></div>
         <div className="flex flex-col gap-2"><Label htmlFor={`theme-${position.id}`}>Tema</Label><Input id={`theme-${position.id}`} value={theme} onChange={event => setTheme(event.target.value)} maxLength={200} /></div>
@@ -54,7 +54,7 @@ export function PositionStrategy({ position, config, cclRate, portfolioValue, on
         <p>Vender: <strong>{sale.units} unidades</strong> (teórico: {sale.theoreticalUnits.toFixed(2)}; diferencia: {sale.roundingDifference >= 0 ? '+' : ''}{sale.roundingDifference.toFixed(2)} unidades)</p>
         <p>Recuperás: {formatUSD(sale.proceedsUSD)} · {formatARS(sale.proceedsARS)}</p>
         <p>Capital recuperado: {formatUSD(sale.capitalRecoveredUSD)} · {formatARS(sale.capitalRecoveredUSD * cclRate)}</p>
-        <p>Ganancia: {formatUSD(sale.gainUSD)} · {formatARS(sale.gainUSD * cclRate)}{sale.lossUSD > 0 ? ` · Pérdida de capital: ${formatUSD(sale.lossUSD)}` : ''}</p>
+        <p>Resultado realizado: {formatUSD(sale.gainUSD)} · {formatARS(sale.gainUSD * cclRate)}</p>
         <p>Quedan: {sale.remainingUnits} unidades</p><p className="text-muted-foreground">Estimación al precio y CCL actuales; no incluye comisiones ni impuestos.</p>
       </div>}</DialogContent></Dialog>
   </>

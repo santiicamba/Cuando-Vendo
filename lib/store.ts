@@ -1,4 +1,5 @@
 import { Position, Purchase, MarketData } from './types'
+import { getSales, isValidSale, replaySales, saleStep, SALES_KEY, type Sale, type SaleInput } from './sales'
 
 const POSITIONS_KEY = 'cedear-positions'
 const MARKET_DATA_KEY = 'cedear-market-data'
@@ -71,6 +72,7 @@ export function getPositions(): Position[] {
   const parsed: unknown[] = JSON.parse(stored)
   let needsSave = false
 
+  const sales = getSales()
   const positions: Position[] = parsed.map((p) => {
     if (isLegacyPosition(p)) {
       needsSave = true
@@ -81,6 +83,7 @@ export function getPositions(): Position[] {
     if (!pos.currentPrice || pos.priceUpdatedAt === undefined || pos.role === undefined || pos.theme === undefined || pos.unitsSold === undefined || pos.stepsDone === undefined || pos.trailingActive === undefined || pos.maxPriceUSD === undefined) needsSave = true
     return {
       ...pos,
+      registeredSales: sales.filter(sale => sale.positionId === pos.id),
       role: pos.role ?? 'satelite',
       theme: pos.theme ?? '',
       unitsSold: pos.unitsSold ?? 0,
@@ -108,7 +111,7 @@ export function getPositions(): Position[] {
 
 export function savePositions(positions: Position[]): void {
   if (typeof window === 'undefined') return
-  localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions))
+  localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions.map(({ registeredSales, ...position }) => position)))
 }
 
 export function addPosition(data: {
@@ -125,6 +128,7 @@ export function addPosition(data: {
   // Check if position for this ticker already exists
   const existing = positions.find(p => p.ticker === data.ticker)
   if (existing) {
+    if (getSales().some(s => s.positionId === existing.id && s.date >= data.purchase.date.slice(0, 10))) throw new Error('La compra debe ser posterior a las ventas registradas de esta posición.')
     // Add purchase to existing position
     const newPurchase: Purchase = {
       ...data.purchase,
@@ -175,6 +179,7 @@ export function addPurchaseToPosition(positionId: string, purchase: Omit<Purchas
   const index = positions.findIndex(p => p.id === positionId)
   if (index === -1) return null
 
+  if (getSales().some(s => s.positionId === positionId && s.date >= purchase.date.slice(0, 10))) throw new Error('La compra debe ser posterior a las ventas registradas de esta posición.')
   const newPurchase: Purchase = {
     ...purchase,
     id: crypto.randomUUID(),
@@ -186,6 +191,7 @@ export function addPurchaseToPosition(positionId: string, purchase: Omit<Purchas
 }
 
 export function updatePurchase(positionId: string, purchaseId: string, updates: Partial<Omit<Purchase, 'id'>>): Position | null {
+  if (getSales().some(s => s.positionId === positionId)) throw new Error('Para modificar compras, primero eliminá las ventas registradas de esta posición.')
   const positions = getPositions()
   const posIndex = positions.findIndex(p => p.id === positionId)
   if (posIndex === -1) return null
@@ -203,6 +209,7 @@ export function updatePurchase(positionId: string, purchaseId: string, updates: 
 }
 
 export function deletePurchase(positionId: string, purchaseId: string): { position: Position | null; positionDeleted: boolean } {
+  if (getSales().some(s => s.positionId === positionId)) throw new Error('Para eliminar compras, primero eliminá las ventas registradas de esta posición.')
   const positions = getPositions()
   const posIndex = positions.findIndex(p => p.id === positionId)
   if (posIndex === -1) return { position: null, positionDeleted: false }
@@ -237,11 +244,56 @@ export function updatePosition(id: string, updates: Partial<Omit<Position, 'id' 
 }
 
 export function deletePosition(id: string): boolean {
+  if (getSales().some(s => s.positionId === id)) throw new Error('Para eliminar la posición, primero eliminá sus ventas desde el historial.')
   const positions = getPositions()
   const filtered = positions.filter(p => p.id !== id)
   if (filtered.length === positions.length) return false
   savePositions(filtered)
   return true
+}
+
+export function saveSale(positionId: string, input: SaleInput, saleId?: string): void {
+  const positions = getPositions()
+  const position = positions.find(p => p.id === positionId)
+  if (!position) throw new Error('No se encontró la posición de esta venta.')
+  const allSales = getSales()
+  const existing = saleId ? allSales.find(s => s.id === saleId && s.positionId === positionId) : undefined
+  if (saleId && !existing) throw new Error('No se encontró la venta.')
+  const today = new Date().toLocaleDateString('en-CA')
+  const sale: Sale = { ...input, id: existing?.id ?? crypto.randomUUID(), positionId, ticker: position.ticker, capitalRecoveredUSD: 0, gainUSD: 0, createdAt: existing?.createdAt ?? new Date().toISOString() }
+  if (!isValidSale(sale) || sale.date > today || Number.isNaN(Date.parse(`${sale.date}T00:00:00`))) throw new Error('Revisá la fecha, cantidad, precio y CCL de la venta.')
+  const next = [...allSales.filter(s => s.id !== sale.id), sale]
+  persistSales(position, positions, allSales, next)
+}
+
+export function deleteSale(saleId: string): void {
+  const allSales = getSales()
+  const sale = allSales.find(s => s.id === saleId)
+  if (!sale) throw new Error('No se encontró la venta.')
+  const positions = getPositions()
+  const position = positions.find(p => p.id === sale.positionId)
+  if (!position) throw new Error('No se encontró la posición de esta venta.')
+  persistSales(position, positions, allSales, allSales.filter(s => s.id !== saleId))
+}
+
+function persistSales(position: Position, positions: Position[], oldSales: Sale[], nextSales: Sale[]) {
+  const oldForPosition = oldSales.filter(s => s.positionId === position.id)
+  const result = replaySales(position, nextSales)
+  const manualUnits = position.manualUnitsSold ?? Math.max(0, position.unitsSold - oldForPosition.reduce((n, sale) => n + sale.units, 0))
+  const manualSteps = position.manualStepsDone ?? position.stepsDone.filter(step => !oldForPosition.some(s => saleStep(s.rule) === step))
+  const steps = result.sales.map(s => saleStep(s.rule)).filter((step): step is number => step !== null)
+  const updated = positions.map(p => p.id !== position.id ? p : { ...p, manualUnitsSold: manualUnits, manualStepsDone: manualSteps, unitsSold: manualUnits + result.sales.reduce((n, sale) => n + sale.units, 0), stepsDone: [...new Set([...manualSteps, ...steps])].sort(), updatedAt: new Date().toISOString() })
+  const previousPositions = localStorage.getItem(POSITIONS_KEY)
+  const previousSales = localStorage.getItem(SALES_KEY)
+  try {
+    localStorage.setItem(SALES_KEY, JSON.stringify([...nextSales.filter(s => s.positionId !== position.id), ...result.sales]))
+    savePositions(updated)
+  } catch (error) {
+    if (previousSales === null) localStorage.removeItem(SALES_KEY); else localStorage.setItem(SALES_KEY, previousSales)
+    if (previousPositions === null) localStorage.removeItem(POSITIONS_KEY); else localStorage.setItem(POSITIONS_KEY, previousPositions)
+    throw error
+  }
+  window.dispatchEvent(new Event('cedear-sales-changed'))
 }
 
 export function getMarketData(): MarketData {

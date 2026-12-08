@@ -25,13 +25,13 @@ export function getTrailingInfo(position: CalculatedPosition, config: StrategyCo
 }
 
 export function getStrategyStatus(position: CalculatedPosition, config: StrategyConfig): StrategyStatus {
+  if (position.totalQuantity <= 0) return { kind: 'none', label: 'Sin unidades' }
   if (position.role === 'bono') return { kind: 'bond', label: 'Bono: estrategia en fase 3' }
   if (position.role === 'nucleo') return { kind: 'none', label: 'Sin acción' }
   if (!hasUsdReturn(position)) return { kind: 'missing', label: position.market === 'MERVAL' ? 'Sin rendimiento USD disponible' : position.purchasePriceUSD <= 0 ? 'Sin rendimiento USD (falta CCL)' : 'Sin rendimiento USD (falta precio)' }
   if (getTrailingInfo(position, config)?.triggered) return { kind: 'trailing', label: 'VENDER TODO (trailing)' }
   if (position.returnUSD <= config.hardStop) return { kind: 'stop', label: 'VENDER TODO' }
   if (position.returnUSD <= config.stopAlert) return { kind: 'alert', label: 'Alerta stop' }
-  if (position.daysHeld > config.expiredDays) return { kind: 'expired', label: 'Vencida: vender o escribir tesis nueva' }
   const steps = [
     { step: 1, threshold: config.sale1Return, fraction: config.sale1Fraction },
     { step: 2, threshold: config.sale2Return, fraction: config.sale2Fraction },
@@ -42,6 +42,7 @@ export function getStrategyStatus(position: CalculatedPosition, config: Strategy
     const step = steps[0]
     return { kind: steps.length > 1 ? 'overdue' : 'step', label: steps.length > 1 ? 'Escalón atrasado' : `Vender ${step.fraction}% (escalón ${step.step})`, step: step.step, fraction: step.fraction }
   }
+  if (position.daysHeld > config.expiredDays) return { kind: 'expired', label: 'Vencida: vender o escribir tesis nueva' }
   if (position.daysHeld > config.reviewDays && position.returnUSD < config.reviewReturn) return { kind: 'review', label: `Revisar: más de ${Math.round(config.reviewDays / (365.25 / 12))} meses sin avance` }
   return { kind: 'none', label: 'Sin acción' }
 }
@@ -55,7 +56,7 @@ export function calculateSale(position: CalculatedPosition, status: StrategyStat
   const units = Math.max(0, Math.min(position.totalQuantity, Math.round(theoreticalUnits)))
   const proceedsUSD = units * position.currentPriceUSD
   const costUSD = units * position.purchasePriceUSD
-  return { originalUnits, theoreticalUnits, units, roundingDifference: units - theoreticalUnits, proceedsUSD, proceedsARS: proceedsUSD * cclRate, capitalRecoveredUSD: Math.min(proceedsUSD, costUSD), gainUSD: Math.max(0, proceedsUSD - costUSD), lossUSD: Math.max(0, costUSD - proceedsUSD), remainingUnits: position.totalQuantity - units }
+  return { originalUnits, theoreticalUnits, units, roundingDifference: units - theoreticalUnits, proceedsUSD, proceedsARS: proceedsUSD * cclRate, capitalRecoveredUSD: costUSD, gainUSD: proceedsUSD - costUSD, lossUSD: Math.max(0, costUSD - proceedsUSD), remainingUnits: position.totalQuantity - units }
 }
 
 export function calculatePortfolioWeight(position: CalculatedPosition, portfolioValue: number): number | null {

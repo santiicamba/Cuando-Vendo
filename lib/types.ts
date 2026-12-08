@@ -1,3 +1,5 @@
+import { replaySales, type Sale } from './sales'
+
 // Individual purchase entry within a position
 export interface Purchase {
   id: string
@@ -18,6 +20,9 @@ export interface Position {
   market: string
   yahooSymbol?: string
   purchases: Purchase[]
+  registeredSales?: Sale[]
+  manualUnitsSold?: number
+  manualStepsDone?: number[]
   role: 'satelite' | 'nucleo' | 'bono'
   theme: string
   unitsSold: number
@@ -77,19 +82,14 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
   const currentPrice = position.currentPrice?.value ?? position.currentStockPriceUSD
   
   // Calculate totals and weighted averages
-  const totalQuantity = purchases.reduce((sum, p) => sum + p.quantity, 0)
-  const totalInvested = purchases.reduce((sum, p) => sum + p.quantity * p.priceARS, 0)
-  
-  // Weighted averages
-  const avgPurchasePriceARS = totalQuantity > 0 
-    ? totalInvested / totalQuantity 
-    : 0
-  const avgCclAtPurchase = totalQuantity > 0 
-    ? purchases.reduce((sum, p) => sum + p.quantity * (p.cclAtPurchase || 0), 0) / totalQuantity
-    : 0
-  const avgStockPriceUSD = totalQuantity > 0 
-    ? purchases.reduce((sum, p) => sum + p.quantity * p.stockPriceUSD, 0) / totalQuantity 
-    : 0
+  const ledger = replaySales(position, position.registeredSales ?? [])
+  const totalQuantity = ledger.units
+  const totalInvested = ledger.costARS
+
+  // Weighted averages of the units still held
+  const avgPurchasePriceARS = totalQuantity > 0 ? totalInvested / totalQuantity : 0
+  const avgCclAtPurchase = totalQuantity > 0 ? ledger.cclTotal / totalQuantity : 0
+  const avgStockPriceUSD = totalQuantity > 0 ? ledger.costStock / totalQuantity : 0
 
   let theoreticalPrice: number
   let currentValue: number
@@ -144,9 +144,7 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
       : 0
     
     // 2. Return in USD (pure stock performance, CCL-neutral)
-    purchasePriceUSD = totalQuantity > 0 && purchases.every(p => p.cclAtPurchase > 0)
-      ? purchases.reduce((sum, p) => sum + p.quantity * p.priceARS / p.cclAtPurchase, 0) / totalQuantity
-      : 0
+    purchasePriceUSD = totalQuantity > 0 ? ledger.costUSD / totalQuantity : 0
     currentPriceUSD = currentPrice / position.ratio
     returnUSD = purchasePriceUSD > 0 
       ? ((currentPriceUSD / purchasePriceUSD) - 1) * 100 

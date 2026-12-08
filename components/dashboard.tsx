@@ -11,6 +11,8 @@ import { PositionCard } from '@/components/position-card'
 import { PositionDialog } from '@/components/position-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { WelcomeModal } from '@/components/welcome-modal'
+import { PendingActions, PortfolioControl } from '@/components/portfolio-control'
+import { getSales, saleStep, type Sale } from '@/lib/sales'
 import { stockUrl } from '@/lib/stock-url'
 import { getStrategyConfig, type StrategyConfig } from '@/lib/strategy-config'
 import { updateTrailing } from '@/lib/strategy'
@@ -39,6 +41,14 @@ import {
 
 export function Dashboard() {
   const [positions, setPositions] = useState<Position[]>([])
+  const [sales, setSales] = useState<Sale[]>([])
+  useEffect(() => {
+    const refresh = () => { setPositions(getPositions()); setSales(getSales()) }
+    refresh()
+    window.addEventListener('cedear-sales-changed', refresh)
+    window.addEventListener('storage', refresh)
+    return () => { window.removeEventListener('cedear-sales-changed', refresh); window.removeEventListener('storage', refresh) }
+  }, [])
   const [strategyConfig, setStrategyConfig] = useState<StrategyConfig>(getStrategyConfig)
 
   useEffect(() => {
@@ -215,7 +225,8 @@ export function Dashboard() {
     targetGainUSD: number | null
     stopLossUSD: number | null
   }) => {
-    const newPosition = addPosition(data)
+    let newPosition: Position
+    try { newPosition = addPosition(data) } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo agregar la posición'); return }
     // Persist optional targets after creation
     if (data.targetGainUSD !== null || data.stopLossUSD !== null) {
       updatePosition(newPosition.id, {
@@ -259,7 +270,8 @@ export function Dashboard() {
   }, [])
 
   const handleAddPurchase = useCallback((positionId: string, purchase: Omit<Purchase, 'id'>) => {
-    const updated = addPurchaseToPosition(positionId, purchase)
+    let updated: Position | null
+    try { updated = addPurchaseToPosition(positionId, purchase) } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo agregar la compra'); return }
     if (updated) {
       setPositions(getPositions())
       toast.success('Compra agregada', {
@@ -269,7 +281,8 @@ export function Dashboard() {
   }, [])
 
   const handleEditPurchase = useCallback((positionId: string, purchaseId: string, purchase: Omit<Purchase, 'id'>) => {
-    const updated = updatePurchase(positionId, purchaseId, purchase)
+    let updated: Position | null
+    try { updated = updatePurchase(positionId, purchaseId, purchase) } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo editar la compra'); return }
     if (updated) {
       setPositions(getPositions())
       toast.success('Compra actualizada', {
@@ -280,7 +293,8 @@ export function Dashboard() {
 
   const handleDeletePurchase = useCallback((positionId: string, purchaseId: string) => {
     const position = positions.find(p => p.id === positionId)
-    const result = deletePurchase(positionId, purchaseId)
+    let result: ReturnType<typeof deletePurchase>
+    try { result = deletePurchase(positionId, purchaseId) } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo eliminar la compra'); return }
     setPositions(getPositions())
     
     if (result.positionDeleted) {
@@ -296,7 +310,8 @@ export function Dashboard() {
 
   const handleDeletePosition = useCallback((id: string) => {
     const position = positions.find(p => p.id === id)
-    const deleted = deletePosition(id)
+    let deleted: boolean
+    try { deleted = deletePosition(id) } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo eliminar la posición'); return }
     if (deleted) {
       setPositions(getPositions())
       toast.success('Posicion eliminada', {
@@ -342,9 +357,15 @@ export function Dashboard() {
   const handleUpdateStrategy = useCallback((positionId: string, updates: Pick<Position, 'role' | 'theme' | 'unitsSold' | 'stepsDone'>) => {
     const existing = getPositions().find(position => position.id === positionId)
     if (!existing) return
-    const next = { ...existing, ...updates }
+    const registered = existing.registeredSales ?? []
+    const registeredUnits = registered.reduce((sum, sale) => sum + sale.units, 0)
+    if (updates.unitsSold < registeredUnits) { toast.error('Las unidades vendidas no pueden ser menores a las ventas registradas.'); return }
+    const registeredSteps = registered.map(sale => saleStep(sale.rule)).filter((step): step is number => step !== null)
+    const manualStepsDone = updates.stepsDone.filter(step => !registeredSteps.includes(step) || existing.manualStepsDone?.includes(step))
+    const reconciled = { ...updates, stepsDone: [...new Set([...updates.stepsDone, ...registeredSteps])].sort(), manualUnitsSold: updates.unitsSold - registeredUnits, manualStepsDone }
+    const next = { ...existing, ...reconciled }
     const trailing = next.priceUpdatedAt && !next.priceFetchError ? updateTrailing(calculatePosition(next, getMarketData().cclRate), getStrategyConfig()) : {}
-    if (updatePosition(positionId, { ...updates, ...trailing })) setPositions(getPositions())
+    if (updatePosition(positionId, { ...reconciled, ...trailing })) setPositions(getPositions())
   }, [])
 
   const handleUpdateTargets = useCallback((positionId: string, targetGainUSD: number | null, stopLossUSD: number | null) => {
@@ -394,6 +415,8 @@ export function Dashboard() {
       )}
 
       <main className="container mx-auto px-4 py-6 space-y-6">
+        <PendingActions positions={calculatedPositions} sales={sales} config={strategyConfig} ccl={marketData.cclRate} />
+        {positions.length > 0 && <PortfolioControl positions={calculatedPositions} config={strategyConfig} />}
         {positions.length > 0 && (
           <PortfolioSummary summary={portfolioSummary} />
         )}

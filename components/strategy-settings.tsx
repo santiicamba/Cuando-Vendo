@@ -6,6 +6,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { StrategyParameters } from '@/components/strategy-parameters'
 import { getStrategyConfig, STRATEGY_KEY } from '@/lib/strategy-config'
+import { SALES_KEY, isValidSale, replaySales } from '@/lib/sales'
+import type { Position } from '@/lib/types'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 
 const BACKUP_KEY = 'cedear-last-backup'
@@ -34,6 +36,7 @@ export function StrategySettings() {
         }
       }
       data[STRATEGY_KEY] = JSON.stringify(getStrategyConfig())
+      data[SALES_KEY] = localStorage.getItem(SALES_KEY) ?? '[]'
       data[BACKUP_KEY] = now
       const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, data }, null, 2)], { type: 'application/json' }))
       const link = document.createElement('a')
@@ -57,10 +60,20 @@ export function StrategySettings() {
       const entries = Object.entries(parsed.data)
       if (!entries.length || entries.some(([key, value]) => !isAppKey(key) || typeof value !== 'string')) throw new Error('El respaldo contiene datos inválidos.')
       const data = Object.fromEntries(entries) as Record<string, string>
-      for (const key of ['cedear-positions', 'cedear-market-data', 'cedear-alerts', 'cedear-alerts-triggered', STRATEGY_KEY]) {
+      for (const key of ['cedear-positions', 'cedear-market-data', 'cedear-alerts', 'cedear-alerts-triggered', STRATEGY_KEY, SALES_KEY]) {
         if (key in data) JSON.parse(data[key])
       }
       if ('cedear-positions' in data && !Array.isArray(JSON.parse(data['cedear-positions']))) throw new Error('Las posiciones del respaldo no son válidas.')
+      if (SALES_KEY in data) {
+        const sales: unknown = JSON.parse(data[SALES_KEY])
+        if (!Array.isArray(sales) || !sales.every(isValidSale)) throw new Error('Las ventas del respaldo no son válidas.')
+        const positions: Position[] = 'cedear-positions' in data ? JSON.parse(data['cedear-positions']) : []
+        if (new Set(sales.map(sale => sale.id)).size !== sales.length || sales.some(sale => !positions.some(position => position.id === sale.positionId && Array.isArray(position.purchases)))) throw new Error('Hay ventas sin una posición válida en el respaldo.')
+        for (const position of positions.filter(p => sales.some(s => s.positionId === p.id))) {
+          const ledger = replaySales(position, sales)
+          if (ledger.sales.some(calculated => { const original = sales.find(s => s.id === calculated.id)!; return Math.abs(original.gainUSD - calculated.gainUSD) > 0.001 || Math.abs(original.capitalRecoveredUSD - calculated.capitalRecoveredUSD) > 0.001 })) throw new Error('Los importes de ventas del respaldo no coinciden con sus compras.')
+        }
+      }
       if (!window.confirm('Esto reemplazará los datos actuales de la app por los del respaldo. ¿Querés continuar?')) return
       const previous: Record<string, string> = {}
       for (let i = 0; i < localStorage.length; i++) {

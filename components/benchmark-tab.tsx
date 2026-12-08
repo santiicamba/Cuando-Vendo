@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Position, CalculatedPosition, calculatePosition, calculatePortfolioSummary, formatARS, formatPercent } from '@/lib/types'
 import { getPositions, getMarketData } from '@/lib/store'
 import { cn } from '@/lib/utils'
+import { SalesHistory } from '@/components/sales-history'
 
 interface BenchmarkTabProps {
   onSwitchToHome: () => void
@@ -52,12 +53,17 @@ export function BenchmarkTab({ onSwitchToHome }: BenchmarkTabProps) {
 
   // Load positions and calculate
   useEffect(() => {
-    const storedPositions = getPositions()
-    const marketData = getMarketData()
-    setPositions(storedPositions)
-    const calcs = storedPositions.map(p => calculatePosition(p, marketData.cclRate))
-    setCalculatedPositions(calcs)
-    setIsLoading(false)
+    const refresh = () => {
+      const storedPositions = getPositions()
+      const marketData = getMarketData()
+      setPositions(storedPositions)
+      setCalculatedPositions(storedPositions.map(p => calculatePosition(p, marketData.cclRate)))
+      setIsLoading(false)
+    }
+    refresh()
+    window.addEventListener('cedear-sales-changed', refresh)
+    window.addEventListener('storage', refresh)
+    return () => { window.removeEventListener('cedear-sales-changed', refresh); window.removeEventListener('storage', refresh) }
   }, [])
 
   // Get earliest purchase date — if mixed portfolio, only consider non-Merval positions
@@ -95,9 +101,7 @@ export function BenchmarkTab({ onSwitchToHome }: BenchmarkTabProps) {
   // Calculate portfolio returns
   const portfolioSummary = calculatePortfolioSummary(calculatedPositions)
   const portfolioReturnUSD = portfolioSummary.overallReturnUSD
-  const portfolioReturnARS = calculatedPositions.length > 0
-    ? calculatedPositions.reduce((sum, p) => sum + p.returnARS * p.totalInvested, 0) / calculatedPositions.reduce((sum, p) => sum + p.totalInvested, 0)
-    : 0
+  const portfolioReturnARS = portfolioSummary.overallReturnARS
 
   // Fetch SPY historical data
   const fetchSPYData = useCallback(async () => {
@@ -208,6 +212,8 @@ export function BenchmarkTab({ onSwitchToHome }: BenchmarkTabProps) {
           Comparamos tu cartera contra las alternativas mas comunes desde tu primera compra.
         </p>
       </div>
+
+      <SalesHistory />
 
       {/* TNA Input */}
       <div className="flex items-end gap-3">
