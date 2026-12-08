@@ -109,6 +109,8 @@ export function Dashboard() {
         return {
           ...pos,
           currentStockPriceUSD: result.value.price,
+          currentPrice: { value: result.value.price, currency: pos.market === 'MERVAL' ? 'ARS' : 'USD' },
+          priceUpdatedAt: new Date().toISOString(),
           previousCloseUSD: result.value.previousClose,
           priceFetchError: false,
           updatedAt: new Date().toISOString(),
@@ -217,6 +219,8 @@ export function Dashboard() {
         if (d.success) {
           const upd = updatePosition(newPosition.id, {
             currentStockPriceUSD: d.price,
+            currentPrice: { value: d.price, currency: data.market === 'MERVAL' ? 'ARS' : 'USD' },
+            priceUpdatedAt: new Date().toISOString(),
             previousCloseUSD: d.previousClose ?? null,
             priceFetchError: false,
           })

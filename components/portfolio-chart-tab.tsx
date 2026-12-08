@@ -41,16 +41,16 @@ const TICKER_COLORS = [
 ]
 
 // Custom active shape for hover effect
-const renderActiveShape = (props: {
-  cx: number
-  cy: number
-  innerRadius: number
-  outerRadius: number
-  startAngle: number
-  endAngle: number
-  fill: string
-}) => {
-  const { cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill } = props
+const renderActiveShape = (props: unknown) => {
+  const { cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill } = props as {
+    cx: number
+    cy: number
+    innerRadius: number
+    outerRadius: number
+    startAngle: number
+    endAngle: number
+    fill: string
+  }
   return (
     <Sector
       cx={cx}

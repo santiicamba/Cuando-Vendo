@@ -1,6 +1,7 @@
 'use client'
 
 import Image from 'next/image'
+import { StrategySettings } from '@/components/strategy-settings'
 
 export function Header() {
   return (
@@ -25,6 +26,7 @@ export function Header() {
               Investment Tracker
             </p>
           </div>
+          <div className="ml-auto"><StrategySettings /></div>
         </div>
       </div>
     </header>

@@ -19,6 +19,8 @@ export interface Position {
   purchases: Purchase[]
   // Live market data (updated by refresh)
   currentStockPriceUSD: number
+  currentPrice?: { value: number; currency: 'USD' | 'ARS' }
+  priceUpdatedAt?: string | null
   previousCloseUSD: number | null
   priceFetchError: boolean
   // Optional personal targets (USD return %)
@@ -134,8 +136,8 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
       : 0
     
     // 2. Return in USD (pure stock performance, CCL-neutral)
-    purchasePriceUSD = avgCclAtPurchase > 0 
-      ? avgPurchasePriceARS / avgCclAtPurchase 
+    purchasePriceUSD = totalQuantity > 0 && purchases.every(p => p.cclAtPurchase > 0)
+      ? purchases.reduce((sum, p) => sum + p.quantity * p.priceARS / p.cclAtPurchase, 0) / totalQuantity
       : 0
     currentPriceUSD = position.currentStockPriceUSD / position.ratio
     returnUSD = purchasePriceUSD > 0 
@@ -143,8 +145,9 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
       : 0
     
     // 3. CCL Effect
-    cclEffect = avgCclAtPurchase > 0 
-      ? ((cclRate / avgCclAtPurchase) - 1) * 100 
+    const effectivePurchaseCCL = purchasePriceUSD > 0 ? avgPurchasePriceARS / purchasePriceUSD : 0
+    cclEffect = effectivePurchaseCCL > 0
+      ? ((cclRate / effectivePurchaseCCL) - 1) * 100
       : 0
 
     // Daily change
