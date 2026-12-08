@@ -22,6 +22,7 @@ const groups: { title: string; description?: string; fields: Setting[] }[] = [
     { key: 'stopAlert', label: 'Alerta de stop (%)', min: -100, max: 0 },
     { key: 'hardStop', label: 'Stop duro (%)', min: -100, max: 0 },
     { key: 'reviewDays', label: 'Revisar después de (días)', min: 0, step: 1 },
+    { key: 'reviewReturn', label: 'Revisar si el rendimiento es menor a (%)', min: 0 },
     { key: 'expiredDays', label: 'Vencida después de (días)', min: 0, step: 1 },
   ] },
   { title: 'Límites de cartera', fields: [
@@ -79,7 +80,7 @@ export function StrategyParameters() {
     <form key={formVersion} onSubmit={handleSave} className="flex flex-col gap-6">
       <div>
         <h3 className="font-semibold">Parámetros de estrategia</h3>
-        <p className="text-sm text-muted-foreground">Configurá tus referencias personales. Se guardan en este navegador y se incluyen en el respaldo; todavía no modifican cálculos ni alertas.</p>
+        <p className="text-sm text-muted-foreground">Configurá tus referencias personales. Se guardan en este navegador y se incluyen en el respaldo; los parámetros de satélites se aplican a las tarjetas.</p>
       </div>
       {groups.map(group => (
         <fieldset key={group.title} className="flex flex-col gap-3">

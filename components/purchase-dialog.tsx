@@ -35,11 +35,12 @@ interface PurchaseDialogProps {
   purchase?: Purchase | null
   onSave: (data: Omit<Purchase, 'id'>) => void
   mode: 'create' | 'edit'
+  requiresThesis?: boolean
 }
 
 type FetchStatus = 'idle' | 'loading' | 'success' | 'error'
 
-export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, yahooSymbol, purchase, onSave, mode }: PurchaseDialogProps) {
+export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, yahooSymbol, purchase, onSave, mode, requiresThesis = false }: PurchaseDialogProps) {
   const isMerval = market === 'MERVAL'
   const [purchaseDate, setPurchaseDate] = useState<Date | undefined>(undefined)
   const [priceARS, setPriceARS] = useState('')
@@ -47,6 +48,7 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, yaho
   const [quantity, setQuantity] = useState('')
   const [stockPriceUSD, setStockPriceUSD] = useState('')
   const [priceFetchStatus, setPriceFetchStatus] = useState<FetchStatus>('idle')
+  const [thesisConfirmed, setThesisConfirmed] = useState(false)
 
   const fetchStockPrice = useCallback(async () => {
     setPriceFetchStatus('loading')
@@ -69,6 +71,7 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, yaho
 
   useEffect(() => {
     if (open) {
+      setThesisConfirmed(false)
       if (mode === 'edit' && purchase) {
         setPurchaseDate(new Date(purchase.date))
         setPriceARS(purchase.priceARS.toString())
@@ -90,6 +93,7 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, yaho
   }, [open, mode, purchase, fetchStockPrice])
 
   const handleSave = () => {
+    if (mode === 'create' && requiresThesis && !thesisConfirmed) return
     if (isMerval) {
       if (!purchaseDate || !priceARS || !quantity) return
       onSave({
@@ -282,11 +286,14 @@ export function PurchaseDialog({ open, onOpenChange, ticker, ratio, market, yaho
           )}
         </div>
 
+        {mode === 'create' && requiresThesis && (
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={thesisConfirmed} onChange={event => setThesisConfirmed(event.target.checked)} /> <span>Estás promediando a la baja. ¿Tenés una tesis nueva escrita?</span></label>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancelar
           </Button>
-          <Button onClick={handleSave} disabled={!isValid}>
+          <Button onClick={handleSave} disabled={!isValid || (mode === 'create' && requiresThesis && !thesisConfirmed)}>
             {mode === 'create' ? 'Agregar Compra' : 'Guardar Cambios'}
           </Button>
         </DialogFooter>

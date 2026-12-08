@@ -15,13 +15,15 @@ import {
 } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { CEDEARCombobox } from '@/components/cedear-combobox'
-import { Purchase } from '@/lib/types'
+import { Purchase, type CalculatedPosition } from '@/lib/types'
+import { hasUsdReturn } from '@/lib/strategy'
 import { type CEDEAR } from '@/lib/cedears'
 import { stockUrl } from '@/lib/stock-url'
 import { cn } from '@/lib/utils'
 
 interface PositionDialogProps {
   open: boolean
+  positions: CalculatedPosition[]
   onOpenChange: (open: boolean) => void
   onSave: (data: {
     ticker: string
@@ -38,7 +40,7 @@ interface PositionDialogProps {
 
 type FetchStatus = 'idle' | 'loading' | 'success' | 'error'
 
-export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogProps) {
+export function PositionDialog({ open, positions, onOpenChange, onSave }: PositionDialogProps) {
   const [selectedCedear, setSelectedCedear] = useState<CEDEAR | null>(null)
   const [purchaseDate, setPurchaseDate] = useState<Date | undefined>(undefined)
   const [priceARS, setPriceARS] = useState('')
@@ -50,6 +52,9 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
   const [priceFetchStatus, setPriceFetchStatus] = useState<FetchStatus>('idle')
   const [targetGainUSD, setTargetGainUSD] = useState('')
   const [stopLossUSD, setStopLossUSD] = useState('')
+  const [thesisConfirmed, setThesisConfirmed] = useState(false)
+  const existingPosition = positions.find(position => position.ticker === selectedCedear?.ticker)
+  const requiresThesis = !!existingPosition && hasUsdReturn(existingPosition) && existingPosition.returnUSD < 0
 
   const fetchStockPrice = useCallback(async (asset: CEDEAR) => {
     setPriceFetchStatus('loading')
@@ -82,6 +87,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
       setPriceFetchStatus('idle')
       setTargetGainUSD('')
       setStopLossUSD('')
+      setThesisConfirmed(false)
     }
   }, [open])
 
@@ -89,6 +95,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
 
   const handleCedearSelect = (cedear: CEDEAR | null) => {
     setSelectedCedear(cedear)
+    setThesisConfirmed(false)
     if (cedear) {
       if (!useCustomRatio) setCustomRatio(cedear.ratio.toString())
       // Only auto-fetch price for non-Merval tickers
@@ -105,6 +112,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
   }
 
   const handleSave = () => {
+    if (requiresThesis && !thesisConfirmed) return
     if (isMerval) {
       if (!selectedCedear || !purchaseDate || !priceARS || !quantity) return
       onSave({
@@ -443,6 +451,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
             </p>
           </div>
 
+          {requiresThesis && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={thesisConfirmed} onChange={event => setThesisConfirmed(event.target.checked)} /> <span>Estás promediando a la baja. ¿Tenés una tesis nueva escrita?</span></label>}
           {/* Bottom spacer so last field clears the fixed footer */}
           <div className="h-2" />
         </div>
@@ -456,7 +465,7 @@ export function PositionDialog({ open, onOpenChange, onSave }: PositionDialogPro
           <button
             type="button"
             onClick={handleSave}
-            disabled={!isValid}
+            disabled={!isValid || (requiresThesis && !thesisConfirmed)}
             style={{
               backgroundColor: isValid ? '#059669' : '#d1d5db',
               color: '#ffffff',

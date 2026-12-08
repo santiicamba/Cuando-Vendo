@@ -50,6 +50,7 @@ function migratePosition(legacy: LegacyPosition): Position {
     ratioOverridden: legacy.ratioOverridden,
     market: legacy.market,
     purchases: [purchase],
+    role: 'satelite', theme: '', unitsSold: 0, stepsDone: [], trailingActive: false, maxPriceUSD: null,
     currentStockPriceUSD: legacy.stockPriceUSD,
     currentPrice: { value: legacy.stockPriceUSD, currency: legacy.market === 'MERVAL' ? 'ARS' : 'USD' },
     priceUpdatedAt: null,
@@ -77,9 +78,15 @@ export function getPositions(): Position[] {
     }
     // Ensure new fields exist (including optional target fields)
     const pos = p as Position
-    if (!pos.currentPrice || pos.priceUpdatedAt === undefined) needsSave = true
+    if (!pos.currentPrice || pos.priceUpdatedAt === undefined || pos.role === undefined || pos.theme === undefined || pos.unitsSold === undefined || pos.stepsDone === undefined || pos.trailingActive === undefined || pos.maxPriceUSD === undefined) needsSave = true
     return {
       ...pos,
+      role: pos.role ?? 'satelite',
+      theme: pos.theme ?? '',
+      unitsSold: pos.unitsSold ?? 0,
+      stepsDone: pos.stepsDone ?? [],
+      trailingActive: pos.trailingActive ?? false,
+      maxPriceUSD: pos.maxPriceUSD ?? null,
       targetGainUSD: pos.targetGainUSD ?? null,
       stopLossUSD: pos.stopLossUSD ?? null,
       currentStockPriceUSD: pos.currentStockPriceUSD ?? 0,
@@ -143,6 +150,7 @@ export function addPosition(data: {
     ratioOverridden: data.ratioOverridden,
     market: data.market,
     yahooSymbol: data.yahooSymbol,
+    role: 'satelite', theme: '', unitsSold: 0, stepsDone: [], trailingActive: false, maxPriceUSD: null,
     purchases: [{
       ...data.purchase,
       id: crypto.randomUUID(),

@@ -18,6 +18,12 @@ export interface Position {
   market: string
   yahooSymbol?: string
   purchases: Purchase[]
+  role: 'satelite' | 'nucleo' | 'bono'
+  theme: string
+  unitsSold: number
+  stepsDone: number[]
+  trailingActive: boolean
+  maxPriceUSD: number | null
   // Live market data (updated by refresh)
   currentStockPriceUSD: number
   currentPrice?: { value: number; currency: 'USD' | 'ARS' }

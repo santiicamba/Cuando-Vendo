@@ -12,6 +12,8 @@ import { PositionDialog } from '@/components/position-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { WelcomeModal } from '@/components/welcome-modal'
 import { stockUrl } from '@/lib/stock-url'
+import { getStrategyConfig, type StrategyConfig } from '@/lib/strategy-config'
+import { updateTrailing } from '@/lib/strategy'
 import {
   Position,
   Purchase,
@@ -37,6 +39,14 @@ import {
 
 export function Dashboard() {
   const [positions, setPositions] = useState<Position[]>([])
+  const [strategyConfig, setStrategyConfig] = useState<StrategyConfig>(getStrategyConfig)
+
+  useEffect(() => {
+    const refreshConfig = () => setStrategyConfig(getStrategyConfig())
+    window.addEventListener('strategy-config-changed', refreshConfig)
+    window.addEventListener('storage', refreshConfig)
+    return () => { window.removeEventListener('strategy-config-changed', refreshConfig); window.removeEventListener('storage', refreshConfig) }
+  }, [])
   const [marketData, setMarketData] = useState<MarketData>({
     cclRate: 1200,
     lastUpdated: new Date().toISOString(),
@@ -97,7 +107,7 @@ export function Dashboard() {
         const res = await fetch(stockUrl(pos.ticker, pos.market, pos.yahooSymbol))
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const data = await res.json()
-        if (!data.success) throw new Error(data.error)
+        if (!data.success || !Number.isFinite(data.price) || data.price <= 0) throw new Error(data.error || 'Precio inválido')
         return { id: pos.id, price: data.price as number, previousClose: (data.previousClose ?? null) as number | null }
       })
     )
@@ -109,7 +119,7 @@ export function Dashboard() {
       const result = results[i]
       if (result.status === 'fulfilled') {
         anySuccess = true
-        return {
+        const priced = {
           ...pos,
           currentStockPriceUSD: result.value.price,
           currentPrice: { value: result.value.price, currency: pos.market === 'MERVAL' ? 'ARS' : 'USD' },
@@ -118,6 +128,7 @@ export function Dashboard() {
           priceFetchError: false,
           updatedAt: new Date().toISOString(),
         } as Position
+        return { ...priced, ...updateTrailing(calculatePosition(priced, getMarketData().cclRate), getStrategyConfig()) }
       } else {
         return { ...pos, priceFetchError: true } as Position
       }
@@ -222,13 +233,15 @@ export function Dashboard() {
       .then(d => {
         const latest = getPositions().find(position => position.id === newPosition.id)
         if (!latest || latest.priceUpdatedAt !== newPosition.priceUpdatedAt) return
-        if (d.success) {
+        if (d.success && Number.isFinite(d.price) && d.price > 0) {
+          const priced = { ...latest, currentStockPriceUSD: d.price, currentPrice: { value: d.price, currency: data.market === 'MERVAL' ? 'ARS' as const : 'USD' as const }, priceUpdatedAt: new Date().toISOString(), previousCloseUSD: d.previousClose ?? null, priceFetchError: false }
           const upd = updatePosition(newPosition.id, {
-            currentStockPriceUSD: d.price,
-            currentPrice: { value: d.price, currency: data.market === 'MERVAL' ? 'ARS' : 'USD' },
-            priceUpdatedAt: new Date().toISOString(),
-            previousCloseUSD: d.previousClose ?? null,
+            currentStockPriceUSD: priced.currentStockPriceUSD,
+            currentPrice: priced.currentPrice,
+            priceUpdatedAt: priced.priceUpdatedAt,
+            previousCloseUSD: priced.previousCloseUSD,
             priceFetchError: false,
+            ...updateTrailing(calculatePosition(priced, getMarketData().cclRate), getStrategyConfig()),
           })
           if (upd) setPositions(getPositions())
         } else {
@@ -292,35 +305,46 @@ export function Dashboard() {
     }
   }, [positions])
 
+  const handleConfirmRatio = useCallback((positionId: string, ratio: number, overridden: boolean) => {
+    const position = getPositions().find(item => item.id === positionId)
+    if (!position || !Number.isFinite(ratio) || ratio <= 0) return
+    const maxPriceUSD = position.maxPriceUSD !== null && position.ratio > 0 ? position.maxPriceUSD * position.ratio / ratio : position.maxPriceUSD
+    const adjusted = { ...position, ratio, ratioOverridden: overridden, maxPriceUSD }
+    const trailing = position.priceUpdatedAt && !position.priceFetchError ? updateTrailing(calculatePosition(adjusted, getMarketData().cclRate), getStrategyConfig()) : {}
+    if (updatePosition(positionId, { ratio, ratioOverridden: overridden, maxPriceUSD, ...trailing })) setPositions(getPositions())
+  }, [])
+
   const handleRatioUpdate = useCallback((positionId: string, newRatio: number) => {
     const position = positions.find(p => p.id === positionId)
     if (!position) return
-    const updated = updatePosition(positionId, {
-      ratio: newRatio,
-      ratioOverridden: true,
+    handleConfirmRatio(positionId, newRatio, true)
+    toast.success('Ratio actualizado', {
+      description: `Ratio de ${position.ticker} actualizado a ${newRatio}:1`,
     })
-    if (updated) {
-      setPositions(getPositions())
-      toast.success('Ratio actualizado', {
-        description: `Ratio de ${position.ticker} actualizado a ${newRatio}:1`,
-      })
-    }
-  }, [positions])
-
-  const handleConfirmRatio = useCallback((positionId: string, ratio: number, overridden: boolean) => {
-    if (updatePosition(positionId, { ratio, ratioOverridden: overridden })) setPositions(getPositions())
-  }, [])
+  }, [positions, handleConfirmRatio])
 
   const handleManualPrice = useCallback((positionId: string, price: number) => {
     if (!Number.isFinite(price) || price <= 0) return
+    const position = getPositions().find(item => item.id === positionId)
+    if (!position) return
+    const priced = { ...position, currentStockPriceUSD: price, currentPrice: { value: price, currency: 'USD' as const }, priceUpdatedAt: new Date().toISOString(), previousCloseUSD: null, priceFetchError: false }
     const updated = updatePosition(positionId, {
       currentStockPriceUSD: price,
-      currentPrice: { value: price, currency: 'USD' },
-      priceUpdatedAt: new Date().toISOString(),
+      currentPrice: priced.currentPrice,
+      priceUpdatedAt: priced.priceUpdatedAt,
       previousCloseUSD: null,
       priceFetchError: false,
+      ...updateTrailing(calculatePosition(priced, getMarketData().cclRate), getStrategyConfig()),
     })
     if (updated) setPositions(getPositions())
+  }, [])
+
+  const handleUpdateStrategy = useCallback((positionId: string, updates: Pick<Position, 'role' | 'theme' | 'unitsSold' | 'stepsDone'>) => {
+    const existing = getPositions().find(position => position.id === positionId)
+    if (!existing) return
+    const next = { ...existing, ...updates }
+    const trailing = next.priceUpdatedAt && !next.priceFetchError ? updateTrailing(calculatePosition(next, getMarketData().cclRate), getStrategyConfig()) : {}
+    if (updatePosition(positionId, { ...updates, ...trailing })) setPositions(getPositions())
   }, [])
 
   const handleUpdateTargets = useCallback((positionId: string, targetGainUSD: number | null, stopLossUSD: number | null) => {
@@ -402,6 +426,9 @@ export function Dashboard() {
                   <PositionCard
                     position={position}
                     cclRate={marketData.cclRate}
+                    config={strategyConfig}
+                    portfolioValue={portfolioSummary.totalCurrentValue}
+                    onUpdateStrategy={handleUpdateStrategy}
                     onDelete={handleDeletePosition}
                     onRatioUpdate={handleRatioUpdate}
                     onConfirmRatio={handleConfirmRatio}
@@ -431,6 +458,7 @@ export function Dashboard() {
       )}
 
       <PositionDialog
+        positions={calculatedPositions}
         open={isDialogOpen}
         onOpenChange={setIsDialogOpen}
         onSave={handleAddPosition}

@@ -16,6 +16,7 @@ export interface StrategyConfig {
   stopAlert: number
   hardStop: number
   reviewDays: number
+  reviewReturn: number
   expiredDays: number
   positionLimit: number
   themeLimit: number
@@ -35,7 +36,7 @@ export const DEFAULT_STRATEGY: StrategyConfig = {
   sale1Return: 30, sale2Return: 60, sale3Return: 100, sale4Return: 300,
   sale1Fraction: 20, sale2Fraction: 20, sale3Fraction: 20, sale4Fraction: 25,
   trailingStop: 25, stopAlert: -20, hardStop: -25,
-  reviewDays: 365, expiredDays: 540,
+  reviewDays: 365, reviewReturn: 10, expiredDays: 540,
   positionLimit: 15, themeLimit: 30, argentinaLimit: 20, bondLimit: 15,
   transferDays: 5, coreTarget12Months: 35, coreTarget24Months: 45,
   coreStartingPercent: 24, coreStartDate: '', bonds: {},
@@ -66,4 +67,5 @@ export function getStrategyConfig(): StrategyConfig {
 export function saveStrategyConfig(config: StrategyConfig): void {
   if (typeof window === 'undefined') return
   localStorage.setItem(STRATEGY_KEY, JSON.stringify(config))
+  window.dispatchEvent(new Event('strategy-config-changed'))
 }

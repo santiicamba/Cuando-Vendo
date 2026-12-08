@@ -44,6 +44,10 @@ import {
 } from '@/components/ui/collapsible'
 import { RatioCorrectionModal } from '@/components/ratio-correction-modal'
 import { PurchaseDialog } from '@/components/purchase-dialog'
+import { PositionStrategy } from '@/components/position-strategy'
+import { hasUsdReturn } from '@/lib/strategy'
+import type { StrategyConfig } from '@/lib/strategy-config'
+import type { Position } from '@/lib/types'
 import { CalculatedPosition, Purchase, formatARS, formatUSD, formatPercent } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { CEDEARS } from '@/lib/cedears'
@@ -51,6 +55,9 @@ import { CEDEARS } from '@/lib/cedears'
 interface PositionCardProps {
   position: CalculatedPosition
   cclRate: number
+  config: StrategyConfig
+  portfolioValue: number
+  onUpdateStrategy: (id: string, updates: Pick<Position, 'role' | 'theme' | 'unitsSold' | 'stepsDone'>) => void
   onDelete: (id: string) => void
   onRatioUpdate: (positionId: string, newRatio: number) => void
   onConfirmRatio: (positionId: string, ratio: number, overridden: boolean) => void
@@ -64,6 +71,9 @@ interface PositionCardProps {
 export function PositionCard({
   position,
   cclRate,
+  config,
+  portfolioValue,
+  onUpdateStrategy,
   onDelete,
   onRatioUpdate,
   onConfirmRatio,
@@ -93,15 +103,15 @@ export function PositionCard({
   const isPriceStale = position.priceFetchError || !Number.isFinite(priceTime) || Date.now() - priceTime > 24 * 60 * 60 * 1000
 
   // --- Target system ---
-  const hasTarget = position.targetGainUSD !== null || position.stopLossUSD !== null
+  const hasTarget = position.role === 'satelite' && (position.targetGainUSD !== null || position.stopLossUSD !== null)
 
   // For Merval: compare against returnARS. For CEDEARs: compare against returnUSD.
   const returnForTarget = isMerval ? position.returnARS : position.returnUSD
   const targetGain = position.targetGainUSD   // e.g. 20 = +20%
   const stopLoss = position.stopLossUSD       // e.g. 10 = -10% threshold (stored as positive)
 
-  const goalReached = !missingPurchaseCCL && targetGain !== null && returnForTarget >= targetGain
-  const lossReached = !missingPurchaseCCL && stopLoss !== null && returnForTarget <= -Math.abs(stopLoss)
+  const goalReached = hasTarget && !missingPurchaseCCL && targetGain !== null && returnForTarget >= targetGain
+  const lossReached = hasTarget && !missingPurchaseCCL && stopLoss !== null && returnForTarget <= -Math.abs(stopLoss)
 
   // Progress toward target (0–100 clamped)
   let progressPct = 0
@@ -255,6 +265,7 @@ export function PositionCard({
         </CardHeader>
 
         <CardContent className="space-y-4 pt-4">
+          <PositionStrategy position={position} config={config} cclRate={cclRate} portfolioValue={portfolioValue} onUpdate={updates => onUpdateStrategy(position.id, updates)} />
           {showRatioWarning && (
             <div role="status" className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <p>Tu posición usa ratio {position.ratio}, la lista indica {catalogRatio}. Verificalo en tu broker.</p>
@@ -394,7 +405,7 @@ export function PositionCard({
           </div>
 
           {/* Target / Mi objetivo section */}
-          {hasTarget ? (
+          {position.role === 'satelite' && (hasTarget ? (
             <div className={cn(
               'rounded-lg border p-3 space-y-2 transition-colors duration-300',
               goalReached
@@ -456,7 +467,7 @@ export function PositionCard({
                 Definir mi objetivo
               </button>
             </div>
-          )}
+          ))}
 
           {/* Daily change row */}
           {(() => {
@@ -758,6 +769,7 @@ export function PositionCard({
         purchase={editingPurchase}
         onSave={handleSavePurchase}
         mode={editingPurchase ? 'edit' : 'create'}
+        requiresThesis={hasUsdReturn(position) && position.returnUSD < 0}
       />
 
       {/* Target edit dialog */}
