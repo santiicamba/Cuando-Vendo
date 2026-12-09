@@ -28,12 +28,12 @@ export function getStrategyStatus(position: CalculatedPosition, config: Strategy
   if (position.totalQuantity <= 0) return { kind: 'none', label: 'Sin unidades' }
   if (position.market === 'BOND') {
     const bond = config.bonds[position.ticker]
-    const price = position.currentPrice?.value ?? position.currentStockPriceUSD
+    const price = position.currentPriceUSD * 100
     if (!(price > 0)) return { kind: 'missing', label: 'Falta precio manual' }
-    if (bond?.invalidationPrice && price <= bond.invalidationPrice) return { kind: 'stop', label: 'Invalidación: revisar venta total' }
-    const reached = bond?.priceTargets?.map((target, i) => ({ target, step: i + 1 })).filter(item => item.target && price >= item.target && !position.stepsDone.includes(item.step)) ?? []
+    if (bond?.invalidationUSD && price <= bond.invalidationUSD) return { kind: 'stop', label: 'Invalidación: revisar venta total' }
+    const reached = bond?.priceTargetsUSD?.map((target, i) => ({ target, step: i + 1 })).filter(item => item.target && price >= item.target && !position.stepsDone.includes(item.step)) ?? []
     if (reached.length) return { kind: reached.length > 1 ? 'overdue' : 'step', label: `Objetivo ${reached[0].step}: vender 1/3`, step: reached[0].step, fraction: 100 / 3 }
-    return { kind: 'none', label: bond?.priceTargets?.some(Boolean) || bond?.invalidationPrice ? 'En seguimiento' : 'Configurar objetivos del bono' }
+    return { kind: 'none', label: bond?.priceTargetsUSD?.some(Boolean) || bond?.invalidationUSD ? 'En seguimiento' : 'Configurar objetivos del bono' }
   }
   if (position.role === 'bono') return { kind: 'missing', label: 'El bono requiere mercado BOND' }
   if (position.role === 'nucleo') return { kind: 'none', label: 'Sin acción' }

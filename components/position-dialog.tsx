@@ -32,6 +32,7 @@ interface PositionDialogProps {
     ratio: number
     ratioOverridden: boolean
     market: string
+    role: 'satelite' | 'nucleo' | 'bono'
     yahooSymbol?: string
     purchase: Omit<Purchase, 'id'>
     targetGainUSD: number | null
@@ -48,6 +49,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
   const [cclAtPurchase, setCclAtPurchase] = useState('')
   const historicalCCL = useHistoricalCCL(setCclAtPurchase)
   const [quantity, setQuantity] = useState('')
+  const [role, setRole] = useState<'satelite' | 'nucleo'>('satelite')
   const [stockPriceUSD, setStockPriceUSD] = useState('')
   const [customRatio, setCustomRatio] = useState('')
   const [useCustomRatio, setUseCustomRatio] = useState(false)
@@ -83,6 +85,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
       setPriceARS('')
       setCclAtPurchase('')
       setQuantity('')
+      setRole('satelite')
       setStockPriceUSD('')
       setCustomRatio('')
       setUseCustomRatio(false)
@@ -118,7 +121,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
     if (requiresThesis && !thesisConfirmed) return
     if (isBond) {
       if (!selectedCedear || !purchaseDate || !(Number(priceARS) > 0) || !(Number(cclAtPurchase) > 0) || !(Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0)) return
-      onSave({ ticker: selectedCedear.ticker, name: selectedCedear.name, ratio: 1, ratioOverridden: false, market: 'BOND', purchase: { date: purchaseDate.toISOString(), quantity: Number(quantity), priceARS: Number(priceARS) / 100, cclAtPurchase: Number(cclAtPurchase), stockPriceUSD: Number(priceARS) }, targetGainUSD: null, stopLossUSD: null })
+      onSave({ ticker: selectedCedear.ticker, name: selectedCedear.name, ratio: 1, ratioOverridden: false, market: 'BOND', role: 'bono', purchase: { date: purchaseDate.toISOString(), quantity: Number(quantity), priceARS: Number(priceARS) / 100, cclAtPurchase: Number(cclAtPurchase), stockPriceUSD: Number(priceARS) }, targetGainUSD: null, stopLossUSD: null })
       onOpenChange(false)
       return
     }
@@ -130,6 +133,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
         ratio: selectedCedear.ratio,
         ratioOverridden: false,
         market: selectedCedear.market,
+        role,
         yahooSymbol: selectedCedear.yahooSymbol,
         purchase: {
           date: purchaseDate.toISOString(),
@@ -167,6 +171,7 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
       ratio: effectiveRatio,
       ratioOverridden: useCustomRatio,
       market: selectedCedear.market,
+      role,
       yahooSymbol: selectedCedear.yahooSymbol,
       purchase: {
         date: purchaseDate.toISOString(),
@@ -244,6 +249,18 @@ export function PositionDialog({ open, positions, onOpenChange, onSave }: Positi
 
         {/* ── Scrollable body ── */}
         <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
+
+          {selectedCedear && !existingPosition && (
+            <div className="space-y-1.5">
+              <Label htmlFor="position-role">Rol</Label>
+              {isBond ? <p className="text-sm">Bono</p> : (
+                <select id="position-role" value={role} onChange={event => setRole(event.target.value as 'satelite' | 'nucleo')} className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm">
+                  <option value="satelite">Satélite</option>
+                  <option value="nucleo">Núcleo</option>
+                </select>
+              )}
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label>Fecha de Compra</Label>

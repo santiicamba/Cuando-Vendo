@@ -120,6 +120,7 @@ export function addPosition(data: {
   ratio: number
   ratioOverridden: boolean
   market: string
+  role?: Position['role']
   yahooSymbol?: string
   purchase: Omit<Purchase, 'id'>
 }): Position {
@@ -154,7 +155,7 @@ export function addPosition(data: {
     ratioOverridden: data.ratioOverridden,
     market: data.market,
     yahooSymbol: data.yahooSymbol,
-    role: data.market === 'BOND' ? 'bono' : 'satelite', theme: '', unitsSold: 0, stepsDone: [], trailingActive: false, maxPriceUSD: null,
+    role: data.market === 'BOND' ? 'bono' : data.role === 'nucleo' ? 'nucleo' : 'satelite', theme: '', unitsSold: 0, stepsDone: [], trailingActive: false, maxPriceUSD: null,
     purchases: [{
       ...data.purchase,
       id: crypto.randomUUID(),

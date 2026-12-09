@@ -30,7 +30,9 @@ export function getPendingActions(positions: CalculatedPosition[], sales: Sale[]
     if (excess) actions.push({ priority: 3, key: `${p.id}-weight`, text: `${p.ticker}: tope superado; vender ${excess} unidades para bajar al ${config.positionLimit}% o menos.`, notify: true })
     if (!hasThesis(p)) actions.push({ priority: 4, key: `${p.id}-missing-thesis`, text: `${p.ticker}: sin tesis completa.`, notify: false })
     if (p.thesis?.reviewDate && p.thesis.reviewDate <= today) actions.push({ priority: 3, key: `${p.id}-thesis-${p.thesis.reviewDate}`, text: `${p.ticker}: tesis vencida; revisar desde ${p.thesis.reviewDate}.`, notify: true })
-    if (p.thesis?.invalidationUSD && p.currentPriceUSD > 0 && p.currentPriceUSD <= p.thesis.invalidationUSD) actions.push({ priority: 1, key: `${p.id}-thesis-stop`, text: `${p.ticker}: precio de invalidación de tesis alcanzado.`, notify: true })
+    const invalidation = p.market === 'BOND' ? config.bonds[p.ticker]?.invalidationUSD : p.thesis?.invalidationUSD
+    const thesisPrice = p.market === 'BOND' ? p.currentPriceUSD * 100 : p.currentPriceUSD
+    if (invalidation && thesisPrice > 0 && thesisPrice <= invalidation) actions.push({ priority: 1, key: `${p.id}-thesis-stop`, text: `${p.ticker}: precio de invalidación de tesis alcanzado.`, notify: true })
   }
   sales.filter(s => s.gainUSD > 0 && !s.transferred).forEach(s => actions.push({ priority: isTransferOverdue(s, config.transferDays) ? 3 : 4, key: `${s.id}-transfer`, text: `${s.ticker}: transferir ${formatUSD(s.gainUSD)} al núcleo${isTransferOverdue(s, config.transferDays) ? ' · vencida' : ''}.`, notify: true }))
   return actions.sort((a, b) => a.priority - b.priority)
