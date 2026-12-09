@@ -16,7 +16,7 @@ import { getPositions, getMarketData } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { calculateSale, getStrategyStatus, updateTrailing } from '@/lib/strategy'
 import { getStrategyConfig } from '@/lib/strategy-config'
-import { excessUnits } from '@/lib/pending-actions'
+import { excessUnits, thesisInvalidationReached } from '@/lib/pending-actions'
 import { formatUSD } from '@/lib/types'
 
 interface SimulatorTabProps {
@@ -168,11 +168,11 @@ export function SimulatorTab({ onSwitchToHome }: SimulatorTabProps) {
           const status = getStrategyStatus(p, config)
           const sale = calculateSale(p, status, simulatedCCL)
           const excess = excessUnits(p, simulatedValue, config.positionLimit)
-          const thesisStop = !!(p.thesis?.invalidationUSD && p.currentPriceUSD > 0 && p.currentPriceUSD <= p.thesis.invalidationUSD)
+          const thesisStop = thesisInvalidationReached(p, config)
           if (!['step', 'overdue', 'stop', 'trailing'].includes(status.kind) && !excess && !thesisStop) return null
           return <div key={p.id} className="flex flex-col gap-1 border-t border-border pt-3"><strong>{p.ticker}</strong>{['step', 'overdue', 'stop', 'trailing'].includes(status.kind) && <p>{status.step ? `${status.label} (escalón ${status.step})` : status.label}{sale ? ` · ${sale.units} unidades · al núcleo ${formatUSD(Math.max(0, sale.gainUSD))}` : ' · falta precio o CCL para calcular unidades y ganancia'}</p>}{thesisStop && <p>Precio de invalidación de tesis alcanzado.</p>}{excess > 0 && <p>Supera el tope de {config.positionLimit}% · {excess} unidades para volver al límite.</p>}</div>
         })}
-        {!simulatedPositions.some(p => ['step', 'overdue', 'stop', 'trailing'].includes(getStrategyStatus(p, config).kind) || excessUnits(p, simulatedValue, config.positionLimit) > 0 || !!(p.thesis?.invalidationUSD && p.currentPriceUSD > 0 && p.currentPriceUSD <= p.thesis.invalidationUSD)) && <p>Sin reglas activadas.</p>}
+        {!simulatedPositions.some(p => ['step', 'overdue', 'stop', 'trailing'].includes(getStrategyStatus(p, config).kind) || excessUnits(p, simulatedValue, config.positionLimit) > 0 || thesisInvalidationReached(p, config)) && <p>Sin reglas activadas.</p>}
       </CardContent></Card>
 
       {/* Preset scenarios */}

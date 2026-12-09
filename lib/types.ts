@@ -58,6 +58,7 @@ export interface MarketData {
 
 // Calculated values derived from purchases and current market data
 export interface CalculatedPosition extends Position {
+  salesReplayError?: boolean
   // Weighted averages from purchases
   totalQuantity: number
   avgPurchasePriceARS: number
@@ -90,7 +91,14 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
   const currentPrice = position.currentPrice?.value ?? position.currentStockPriceUSD
   
   // Calculate totals and weighted averages
-  const ledger = replaySales(position, position.registeredSales ?? [])
+  let salesReplayError = false
+  let ledger: ReturnType<typeof replaySales>
+  try {
+    ledger = replaySales(position, position.registeredSales ?? [])
+  } catch {
+    salesReplayError = true
+    ledger = replaySales(position, [])
+  }
   const totalQuantity = ledger.units
   const totalInvested = ledger.costARS
 
@@ -198,6 +206,7 @@ export function calculatePosition(position: Position, cclRate: number): Calculat
 
   return {
     ...position,
+    ...(salesReplayError ? { salesReplayError: true } : {}),
     totalQuantity,
     avgPurchasePriceARS,
     avgCclAtPurchase,

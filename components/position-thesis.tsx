@@ -35,7 +35,7 @@ export function PositionThesis({ position, config, onSave }: { position: Positio
   function save(event: React.FormEvent) {
     event.preventDefault()
     if (!valid) return
-    if (bond) saveStrategyConfig({ ...config, bonds: { ...config.bonds, [position.ticker]: { priceTargets: [null, null, null], invalidationPrice: null, ...bondStrategy, priceTargetsUSD: values as [number | null, number | null, number | null], invalidationUSD: invalidation ? Number(invalidation) : null } } })
+    if (bond) saveStrategyConfig({ ...config, bonds: { ...config.bonds, [position.ticker]: { ...bondStrategy, priceTargets: bondStrategy?.priceTargets ?? [null, null, null], invalidationPrice: bondStrategy?.invalidationPrice ?? null, priceTargetsUSD: values as [number | null, number | null, number | null], invalidationUSD: invalidation ? Number(invalidation) : null } } })
     onSave({ reason: reason.trim(), wrongIf: wrongIf.trim(), invalidationUSD: invalidation ? Number(invalidation) : null, reviewDate: review })
     setOpen(false)
   }

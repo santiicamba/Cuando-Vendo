@@ -21,7 +21,7 @@ export function updateTrailing(position: CalculatedPosition, config: StrategyCon
 export function getTrailingInfo(position: CalculatedPosition, config: StrategyConfig) {
   if (!position.trailingActive || !position.maxPriceUSD || !hasUsdReturn(position)) return null
   const exitPriceUSD = position.maxPriceUSD * (1 - config.trailingStop / 100)
-  return { maxPriceUSD: position.maxPriceUSD, exitPriceUSD, distancePercent: exitPriceUSD > 0 ? (position.currentPriceUSD / exitPriceUSD - 1) * 100 : null, triggered: position.currentPriceUSD < exitPriceUSD }
+  return { maxPriceUSD: position.maxPriceUSD, exitPriceUSD, distancePercent: exitPriceUSD > 0 ? (position.currentPriceUSD / exitPriceUSD - 1) * 100 : null, triggered: position.currentPriceUSD <= exitPriceUSD }
 }
 
 export function getStrategyStatus(position: CalculatedPosition, config: StrategyConfig): StrategyStatus {

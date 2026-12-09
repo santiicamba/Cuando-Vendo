@@ -1,5 +1,5 @@
 import { Position, Purchase, MarketData } from './types'
-import { getSales, isValidSale, replaySales, saleStep, SALES_KEY, type Sale, type SaleInput } from './sales'
+import { getSales, isSalesCorrupted, isValidSale, replaySales, saleStep, SALES_CORRUPTED_MESSAGE, SALES_KEY, type Sale, type SaleInput } from './sales'
 
 const POSITIONS_KEY = 'cedear-positions'
 const MARKET_DATA_KEY = 'cedear-market-data'
@@ -254,6 +254,7 @@ export function deletePosition(id: string): boolean {
 }
 
 export function saveSale(positionId: string, input: SaleInput, saleId?: string): void {
+  if (isSalesCorrupted()) throw new Error(SALES_CORRUPTED_MESSAGE)
   const positions = getPositions()
   const position = positions.find(p => p.id === positionId)
   if (!position) throw new Error('No se encontró la posición de esta venta.')
@@ -268,6 +269,7 @@ export function saveSale(positionId: string, input: SaleInput, saleId?: string):
 }
 
 export function deleteSale(saleId: string): void {
+  if (isSalesCorrupted()) throw new Error(SALES_CORRUPTED_MESSAGE)
   const allSales = getSales()
   const sale = allSales.find(s => s.id === saleId)
   if (!sale) throw new Error('No se encontró la venta.')
