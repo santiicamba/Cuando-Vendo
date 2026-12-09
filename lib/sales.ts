@@ -20,13 +20,27 @@ export interface Sale {
 export type SaleInput = Pick<Sale, 'date' | 'units' | 'priceARS' | 'ccl' | 'rule' | 'transferred' | 'manualCostUSD'>
 export const SALES_KEY = 'cedear-sales'
 
+export const SALES_CORRUPTED_MESSAGE = 'El historial de ventas está dañado y no se modificó. Restaurá un respaldo desde Ajustes'
+
+function readSales(): { sales: Sale[]; corrupted: boolean } {
+  if (typeof window === 'undefined') return { sales: [], corrupted: false }
+  try {
+    const raw = localStorage.getItem(SALES_KEY)
+    if (raw === null) return { sales: [], corrupted: false }
+    const data: unknown = JSON.parse(raw)
+    if (!Array.isArray(data) || !data.every(isValidSale)) return { sales: [], corrupted: true }
+    return { sales: data, corrupted: false }
+  } catch {
+    return { sales: [], corrupted: true }
+  }
+}
+
 export function getSales(): Sale[] {
-  if (typeof window === 'undefined') return []
-  const raw = localStorage.getItem(SALES_KEY)
-  if (!raw) return []
-  const data: unknown = JSON.parse(raw)
-  if (!Array.isArray(data)) throw new Error('El historial de ventas no es válido.')
-  return data as Sale[]
+  return readSales().sales
+}
+
+export function isSalesCorrupted(): boolean {
+  return readSales().corrupted
 }
 
 export function isValidSale(value: unknown): value is Sale {

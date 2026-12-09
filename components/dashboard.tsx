@@ -12,7 +12,7 @@ import { PositionDialog } from '@/components/position-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { WelcomeModal } from '@/components/welcome-modal'
 import { PendingActions, PortfolioControl } from '@/components/portfolio-control'
-import { getSales, saleStep, type Sale } from '@/lib/sales'
+import { getSales, isSalesCorrupted, saleStep, SALES_CORRUPTED_MESSAGE, type Sale } from '@/lib/sales'
 import { stockUrl } from '@/lib/stock-url'
 import { getStrategyConfig, type StrategyConfig } from '@/lib/strategy-config'
 import { updateTrailing } from '@/lib/strategy'
@@ -43,8 +43,11 @@ import { getPendingActions } from '@/lib/pending-actions'
 export function Dashboard() {
   const [positions, setPositions] = useState<Position[]>([])
   const [sales, setSales] = useState<Sale[]>([])
+  const [salesCorrupted, setSalesCorrupted] = useState(false)
+  const [rolesToReview, setRolesToReview] = useState<Record<string, 'satelite' | 'nucleo'>>({})
+  const [showRolesReview, setShowRolesReview] = useState(false)
   useEffect(() => {
-    const refresh = () => { setPositions(getPositions()); setSales(getSales()) }
+    const refresh = () => { setPositions(getPositions()); setSales(getSales()); setSalesCorrupted(isSalesCorrupted()) }
     refresh()
     window.addEventListener('cedear-sales-changed', refresh)
     window.addEventListener('storage', refresh)
@@ -95,6 +98,11 @@ export function Dashboard() {
     const storedPositions = getPositions()
     const storedMarketData = getMarketData()
     setPositions(storedPositions)
+    const nonBonds = storedPositions.filter(position => position.market !== 'BOND')
+    if (nonBonds.length > 0 && localStorage.getItem('cedear-roles-reviewed') !== 'true') {
+      setRolesToReview(Object.fromEntries(nonBonds.map(position => [position.id, position.role === 'nucleo' ? 'nucleo' : 'satelite'])))
+      setShowRolesReview(true)
+    }
     setMarketData(storedMarketData)
     setIsLoading(false)
   }, [])
@@ -221,6 +229,7 @@ export function Dashboard() {
     ratio: number
     ratioOverridden: boolean
     market: string
+    role: Position['role']
     yahooSymbol?: string
     purchase: Omit<Purchase, 'id'>
     targetGainUSD: number | null
@@ -430,6 +439,32 @@ export function Dashboard() {
       )}
 
       <main className="container mx-auto px-4 py-6 space-y-6">
+        {salesCorrupted && <div role="alert" className="rounded-lg border border-loss bg-loss/10 p-4 text-sm text-loss">{SALES_CORRUPTED_MESSAGE}</div>}
+        {showRolesReview && (
+          <section className="rounded-lg border border-border bg-card p-4" aria-labelledby="roles-review-title">
+            <h2 id="roles-review-title" className="font-semibold">Revisá el rol de tus posiciones</h2>
+            <div className="mt-3 flex flex-col gap-3">
+              {positions.filter(position => position.market !== 'BOND' && position.id in rolesToReview).map(position => (
+                <div key={position.id} className="flex items-center justify-between gap-3">
+                  <label htmlFor={`role-${position.id}`} className="text-sm">{position.ticker}</label>
+                  <select id={`role-${position.id}`} value={rolesToReview[position.id]} onChange={event => setRolesToReview(current => ({ ...current, [position.id]: event.target.value as 'satelite' | 'nucleo' }))} className="rounded-md border border-input bg-background px-3 py-2 text-sm">
+                    <option value="satelite">Satélite</option>
+                    <option value="nucleo">Núcleo</option>
+                  </select>
+                </div>
+              ))}
+              <Button type="button" onClick={() => {
+                for (const position of getPositions()) {
+                  const role = rolesToReview[position.id]
+                  if (role && role !== position.role && position.market !== 'BOND') updatePosition(position.id, { role })
+                }
+                setPositions(getPositions())
+                localStorage.setItem('cedear-roles-reviewed', 'true')
+                setShowRolesReview(false)
+              }}>Listo</Button>
+            </div>
+          </section>
+        )}
         <PendingActions positions={calculatedPositions} sales={sales} config={strategyConfig} ccl={marketData.cclRate} />
         {positions.length > 0 && <PortfolioControl positions={calculatedPositions} config={strategyConfig} />}
         {positions.length > 0 && (
@@ -466,6 +501,7 @@ export function Dashboard() {
                     cclRate={marketData.cclRate}
                     config={strategyConfig}
                     portfolioValue={portfolioSummary.totalCurrentValue}
+                    salesCorrupted={salesCorrupted}
                     onUpdateStrategy={handleUpdateStrategy}
                     onUpdateThesis={(id, thesis) => { if (updatePosition(id, { thesis })) setPositions(getPositions()) }}
                     onDelete={handleDeletePosition}

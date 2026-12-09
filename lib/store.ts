@@ -1,5 +1,5 @@
 import { Position, Purchase, MarketData } from './types'
-import { getSales, isValidSale, replaySales, saleStep, SALES_KEY, type Sale, type SaleInput } from './sales'
+import { getSales, isSalesCorrupted, isValidSale, replaySales, saleStep, SALES_CORRUPTED_MESSAGE, SALES_KEY, type Sale, type SaleInput } from './sales'
 
 const POSITIONS_KEY = 'cedear-positions'
 const MARKET_DATA_KEY = 'cedear-market-data'
@@ -120,6 +120,7 @@ export function addPosition(data: {
   ratio: number
   ratioOverridden: boolean
   market: string
+  role?: Position['role']
   yahooSymbol?: string
   purchase: Omit<Purchase, 'id'>
 }): Position {
@@ -154,7 +155,7 @@ export function addPosition(data: {
     ratioOverridden: data.ratioOverridden,
     market: data.market,
     yahooSymbol: data.yahooSymbol,
-    role: data.market === 'BOND' ? 'bono' : 'satelite', theme: '', unitsSold: 0, stepsDone: [], trailingActive: false, maxPriceUSD: null,
+    role: data.market === 'BOND' ? 'bono' : data.role === 'nucleo' ? 'nucleo' : 'satelite', theme: '', unitsSold: 0, stepsDone: [], trailingActive: false, maxPriceUSD: null,
     purchases: [{
       ...data.purchase,
       id: crypto.randomUUID(),
@@ -253,6 +254,7 @@ export function deletePosition(id: string): boolean {
 }
 
 export function saveSale(positionId: string, input: SaleInput, saleId?: string): void {
+  if (isSalesCorrupted()) throw new Error(SALES_CORRUPTED_MESSAGE)
   const positions = getPositions()
   const position = positions.find(p => p.id === positionId)
   if (!position) throw new Error('No se encontró la posición de esta venta.')
@@ -267,6 +269,7 @@ export function saveSale(positionId: string, input: SaleInput, saleId?: string):
 }
 
 export function deleteSale(saleId: string): void {
+  if (isSalesCorrupted()) throw new Error(SALES_CORRUPTED_MESSAGE)
   const allSales = getSales()
   const sale = allSales.find(s => s.id === saleId)
   if (!sale) throw new Error('No se encontró la venta.')

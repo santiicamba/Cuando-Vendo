@@ -1,6 +1,8 @@
 export interface BondStrategy {
   priceTargets: [number | null, number | null, number | null]
   invalidationPrice: number | null
+  priceTargetsUSD?: [number | null, number | null, number | null]
+  invalidationUSD?: number | null
 }
 
 export interface StrategyConfig {

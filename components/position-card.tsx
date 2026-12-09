@@ -60,6 +60,7 @@ interface PositionCardProps {
   cclRate: number
   config: StrategyConfig
   portfolioValue: number
+  salesCorrupted: boolean
   onUpdateStrategy: (id: string, updates: Pick<Position, 'role' | 'theme' | 'unitsSold' | 'stepsDone'>) => void
   onUpdateThesis: (id: string, thesis: NonNullable<Position['thesis']>) => void
   onDelete: (id: string) => void
@@ -77,6 +78,7 @@ export function PositionCard({
   cclRate,
   config,
   portfolioValue,
+  salesCorrupted,
   onUpdateStrategy,
   onUpdateThesis,
   onDelete,
@@ -273,10 +275,11 @@ export function PositionCard({
         </CardHeader>
 
         <CardContent className="space-y-4 pt-4">
+          {position.salesReplayError && <p className="text-sm text-loss" role="alert">Revisá las ventas de esta posición</p>}
           <PositionThesis position={position} config={config} onSave={thesis => onUpdateThesis(position.id, thesis)} />
           <PositionStrategy position={position} config={config} cclRate={cclRate} portfolioValue={portfolioValue} onUpdate={updates => onUpdateStrategy(position.id, updates)} />
           {excessUnits(position, portfolioValue, config.positionLimit) > 0 && <p className="text-sm font-medium text-loss" role="status">Sobre el tope: vender {excessUnits(position, portfolioValue, config.positionLimit)} unidades para volver a {config.positionLimit}%</p>}
-          <Button variant="outline" className="w-full" disabled={position.totalQuantity <= 0} onClick={() => setShowSaleDialog(true)}>Registrar venta</Button>
+          <Button variant="outline" className="w-full" disabled={salesCorrupted || position.totalQuantity <= 0} onClick={() => setShowSaleDialog(true)}>Registrar venta</Button>
           {showSaleDialog && <SaleDialog position={position} cclRate={cclRate} open onOpenChange={setShowSaleDialog} />}
           {showRatioWarning && (
             <div role="status" className="flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
