@@ -15,6 +15,7 @@ export function thesisInvalidationReached(position: CalculatedPosition, config: 
 }
 
 export function excessUnits(position: CalculatedPosition, total: number, limit: number): number {
+  if (position.role === 'nucleo') return 0
   if (!(total > 0) || !(position.theoreticalPrice > 0) || position.currentValue / total * 100 <= limit || limit >= 100) return 0
   return Math.min(position.totalQuantity, Math.max(0, Math.ceil((position.currentValue - total * limit / 100) / (position.theoreticalPrice * (1 - limit / 100)) - 1e-10)))
 }
